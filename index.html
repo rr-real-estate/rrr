@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v161'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v165'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -2779,6 +2779,14 @@ function CardLinksButton({c}){
 // בקטגוריה "גרמושקה שמהווה היתר", ושומרים את הנבחרים בתת-תיקיית "גרמושקות" בתיקיית התיק ב-Drive (דרך סקריפט הביקור).
 const GARM_SUB='גרמושקות';
 const GARM_DEFAULT_SHEET='עסקאות נטו דומות';
+const GARM_SELF_SUB='תיק בניין';   // מצב "הנכס עצמו": אותו כלי, לפי הגוש והחלקה של התיק
+// הנכס נשוא התיק כ"בניין" אחד (או כמה, כשבשדה החלקה רשומות כמה חלקות)
+function garmSelfBuildings(c){
+  const g=(String(c.block||'').match(/\d+/)||[''])[0],hs=String(c.parcel||'').split(/[^\d]+/).filter(Boolean);
+  if(!g||!hs.length)return [];
+  const street=String(c.street||'').trim(),house=String(c.houseNum||'').trim();
+  return hs.map(h=>({key:'self|'+g+'|'+h,self:true,multi:hs.length>1,city:String(c.city||'').trim(),gush:g,helka:h,address:[street,house].filter(Boolean).join(' '),street,house,count:0,year:0}));
+}
 const CPL_SITE='https://handasi.complot.co.il/';
 const CPL_XPA=CPL_SITE+'magicscripts/mgrqispi.dll?appname=cixpa&prgname=';
 const _cplStreets={};
@@ -2867,6 +2875,8 @@ async function cplRequestsRaw(sid,tik){
 const cplDocs=(sid,req)=>cplCached(`b|${sid}|${req}`,()=>cplDocsRaw(sid,req));
 async function cplDocsRaw(sid,req){
   const doc=await cplGet('GetBakashaFile',`siteid=${sid}&b=${req}&arguments=siteid,b`);
+  // בחלק מהערים (נבדק: באר שבע) דף הבקשה מחזיר דף שגיאה ריק בלי טבלאות — לא להציג את זה כ"אין מסמכים"
+  if(!doc.querySelector('table'))throw new Error('אתר ההנדסה של העיר הזו לא מציג את דף הבקשה ('+req+') — המסמכים לא זמינים לכלי; לבדוק ידנית');
   return [...doc.querySelectorAll('a[href*="showIFNFile"]')].map(a=>{
     const tr=a.closest('tr'),c=tr?_cplCells(tr):[a.textContent.trim()];
     const g=(a.getAttribute('href').match(/showIFNFile\('([^']+)'\)/)||[])[1];
@@ -2955,10 +2965,11 @@ function garmBuildings(wb,sheet){
   }
   return Object.values(by);
 }
-async function garmStart(name,type,folderId,dir){
-  const j=await extPost({action:'startUpload',name,mimeType:type,origin:location.origin,folderId,sub:GARM_SUB,sub2:dir},30000);
+async function garmStart(name,type,folderId,dir,sub){
+  sub=sub||GARM_SUB;
+  const j=await extPost({action:'startUpload',name,mimeType:type,origin:location.origin,folderId,sub,sub2:dir},30000);
   if(!(j&&j.ok&&j.uploadUrl))return {err:(j&&j.reason)||'לא ניתן לפתוח העלאה ל-Drive'};
-  if(j.sub!==GARM_SUB||j.sub2!==dir)return {err:'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "גרמושקות" — צריך לפרוס גרסה חדשה שלו',fatal:true};
+  if(j.sub!==sub||(j.sub2||'')!==(dir||''))return {err:'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "'+sub+'" — צריך לפרוס גרסה חדשה שלו',fatal:true};
   return {url:j.uploadUrl};
 }
 async function garmUpload(url,blob,onProg){
@@ -2984,11 +2995,92 @@ async function garmUpload(url,blob,onProg){
 }
 const _garmClean=x=>String(x||'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
 // תת-תיקייה לבניין: "הנצחון 7 (4042-141)"; בניין שאותר רק לפי כתובת מסומן בשם התיקייה
-const garmDirName=b=>_garmClean(`${b.address||'ללא כתובת'} (${b.gush}-${b.helka})`+((b.res&&b.res.byAddr)?' - לפי כתובת - לאמת':'')).slice(0,110);
+const garmDirName=b=>b.self?'':_garmClean(`${b.address||'ללא כתובת'} (${b.gush}-${b.helka})`+((b.res&&b.res.byAddr)?' - לפי כתובת - לאמת':'')).slice(0,110);
 // שם קובץ נקי, בלי הקוד של העירייה: "היתר 354 (1972) - גרמושקה" / "בקשה 781133 (1978) - היתר"
-const garmFileName=(b,p,d,ext)=>_garmClean(`${p.permit?'היתר '+p.permit:'בקשה '+p.num}${p.py?' ('+p.py+')':''} - ${/גרמושק/.test(d.subject||'')?'גרמושקה':'היתר'}`)+ext;
+const garmFileName=(b,p,d,ext)=>_garmClean(`${b.multi?'חלקה '+b.helka+' - ':''}${p.permit?'היתר '+p.permit:'בקשה '+p.num}${p.py?' ('+p.py+')':''} - ${/גרמושק/.test(d.subject||'')?'גרמושקה':'היתר'}`)+ext;
 
-function GarmushkaTool({c,onClose}){
+// ── דוח PDF מסכם להורדת הגרמושקות — נשמר בתיקיית "גרמושקות" של התיק ──
+// מצויר כ-HTML (עברית/RTL של הדפדפן) ← html2canvas ← jsPDF, עם שבירת עמודים בגבולות שורות (data-brk).
+const _garmLibs={};
+function garmLoadLib(src,ok){
+  if(ok())return Promise.resolve();
+  if(!_garmLibs[src])_garmLibs[src]=new Promise((res,rej)=>{
+    const s=document.createElement('script');s.src=src;
+    s.onload=()=>res();s.onerror=()=>{delete _garmLibs[src];rej(new Error('ספריית יצירת ה-PDF לא נטענה'));};
+    document.head.appendChild(s);
+  });
+  return _garmLibs[src];
+}
+// blds: בניינים עם res; rows: שורות השמירה (b,p,d,dir,name,status,note)
+function garmReportHtml(meta,blds,rows){
+  const e=escHtml,st={};
+  (rows||[]).forEach(r=>{st[r.b.key+'|'+r.p.num+'|'+r.d.guid]=r;});
+  const stTxt={ok:['נשמר','#16a34a'],skip:['כבר היה בתיקייה','#8a6d1f'],fail:['נכשל','#dc2626'],wait:['לא הורד','#dc2626'],get:['לא הורד','#dc2626'],up:['לא הורד','#dc2626']};
+  const badge={ok:['נמצא','#e8f5ec','#16a34a'],nogarm:['אין מסמכי היתר','#fff7e0','#8a6d1f'],notfound:['לא נמצא','#fdecec','#dc2626'],nosite:['עיר לא נתמכת','#f1eee9','#7a6a58'],error:['שגיאה','#fdecec','#dc2626']};
+  const nOk=(rows||[]).filter(r=>r.status==='ok'||r.status==='skip').length;
+  let h=`<div data-brk style="border-bottom:2px solid #14110d;padding-bottom:10px;margin-bottom:14px">
+    <div style="font-size:22px;font-weight:700">${e(meta.title||'גרמושקות והיתרים לעסקאות השוואה')}</div>
+    <div style="font-size:13px;color:#5a4e44;margin-top:4px">תיק ${e(meta.caseNum)}${meta.caseName?' · '+e(meta.caseName):''}</div>
+    <div style="font-size:13px;color:#5a4e44">${meta.sheet?'גיליון: '+e(meta.sheet)+' · '+blds.length+' בניינים · ':''}${nOk} קבצים בתיקייה · הופק ${e(meta.when)}</div>
+  </div>`;
+  blds.forEach(b=>{
+    const r=b.res||{status:'error',note:'לא נבדק'},bd=badge[r.status]||[r.status,'#f1eee9','#7a6a58'];
+    const tiks=[...new Set(((r.permits&&r.permits.length?r.permits:r.tikim)||[]).map(t=>t.tik))].join(', ');
+    h+=`<div style="border:1px solid #d9cdb8;border-radius:8px;padding:10px 12px;margin-bottom:10px">
+      <div data-brk style="display:flex;gap:10px;align-items:center">
+        <span style="font-size:15px;font-weight:700">גוש ${e(b.gush)} חלקה ${e(b.helka)}</span>
+        <span style="font-size:12.5px;color:#5a4e44">${e(b.address||'ללא כתובת')}${b.city?', '+e(b.city):''}${b.year?' · שנת בנייה '+e(b.year):''}${b.count?' · '+e(b.count)+' עסקאות':''}</span>
+        <span style="margin-inline-start:auto;font-size:11.5px;font-weight:700;padding:2px 9px;border-radius:20px;background:${bd[1]};color:${bd[2]}">${bd[0]}</span>
+      </div>`;
+    if(tiks)h+=`<div data-brk style="font-size:12px;color:#5a4e44;margin-top:3px">תיק בניין ${e(tiks)} · נמצא לפי ${e(r.how||'')}${(r.status==='ok'&&garmDirName(b))?' · תיקייה: '+e(garmDirName(b)):''}</div>`;
+    if(r.info)h+=`<div data-brk style="font-size:12px;color:#7a6a58;margin-top:3px">${e(r.info)}</div>`;
+    if(r.note)h+=`<div data-brk style="font-size:12px;color:#a3271b;margin-top:3px">${e(r.note)}</div>`;
+    (r.permits||[]).filter(p=>p.docs.length).forEach(p=>{
+      h+=`<div data-brk style="border-top:1px dashed #d9cdb8;margin-top:7px;padding-top:6px;font-size:12.5px;font-weight:700">היתר ${e(p.permit||'ללא מספר')} · ${e(p.permitDate||'ללא תאריך')} <span style="font-weight:400;color:#7a6a58">(בקשה ${e(p.num)} · תיק בניין ${e(p.tik)})</span></div>`;
+      p.docs.forEach(d=>{
+        const x=st[b.key+'|'+p.num+'|'+d.guid],sx=x?(stTxt[x.status]||['', '#7a6a58']):['לא נבחר','#7a6a58'];
+        h+=`<div data-brk style="display:flex;gap:8px;font-size:12px;padding:2px 0;align-items:baseline">
+          <span style="flex:0 0 150px;color:#14110d">${e(String(d.subject||'').replace(/^.*-\s*/,''))}</span>
+          <span style="flex:1;color:#5a4e44">${e((x&&x.name)||d.name||'')}</span>
+          <span style="color:#7a6a58;direction:ltr">${e(d.name||'')}</span>
+          <span style="flex:0 0 90px;text-align:left;font-weight:700;color:${sx[1]}">${sx[0]}</span>
+        </div>`;
+      });
+    });
+    h+=`</div>`;
+  });
+  return h;
+}
+async function garmReportBlob(html){
+  await garmLoadLib('https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',()=>!!window.html2canvas);
+  await garmLoadLib('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',()=>!!(window.jspdf&&window.jspdf.jsPDF));
+  const host=document.createElement('div');
+  host.style.cssText='position:fixed;left:-10000px;top:0;width:794px;background:#fff;direction:rtl;text-align:right;font-family:Arial,"Segoe UI",sans-serif;color:#14110d;padding:30px 34px;box-sizing:border-box;line-height:1.45';
+  host.innerHTML=html;document.body.appendChild(host);
+  try{
+    const scale=host.offsetHeight>9000?1.3:2;
+    const top0=host.getBoundingClientRect().top;
+    const brks=[...host.querySelectorAll('[data-brk]')].map(el=>Math.floor((el.getBoundingClientRect().top-top0-3)*scale)).filter(v=>v>0).sort((a,b)=>a-b);
+    const canvas=await window.html2canvas(host,{scale,backgroundColor:'#ffffff',logging:false});
+    const pdf=new window.jspdf.jsPDF({unit:'pt',format:'a4'});
+    const pw=pdf.internal.pageSize.getWidth(),ph=pdf.internal.pageSize.getHeight();
+    const perPage=Math.floor(canvas.width*ph/pw);
+    let y=0,i=0;
+    while(y<canvas.height-2){
+      let end=y+perPage;
+      if(end<canvas.height){const c=brks.filter(v=>v>y+perPage*0.4&&v<=end);if(c.length)end=c[c.length-1];}else end=canvas.height;
+      const hh=end-y,c2=document.createElement('canvas');c2.width=canvas.width;c2.height=hh;
+      const g=c2.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c2.width,hh);g.drawImage(canvas,0,y,canvas.width,hh,0,0,canvas.width,hh);
+      if(i)pdf.addPage();
+      pdf.addImage(c2.toDataURL('image/jpeg',0.9),'JPEG',0,0,pw,hh*pw/canvas.width);
+      y=end;i++;
+      if(i>60)break;
+    }
+    return pdf.output('blob');
+  }finally{host.remove();}
+}
+function GarmushkaTool({c,onClose,self}){
+  const SUB=self?GARM_SELF_SUB:GARM_SUB;
   const [phase,setPhase]=React.useState('load');   // load / pick / scan / review / save / done
   const [err,setErr]=React.useState('');
   const [book,setBook]=React.useState(null);
@@ -2999,12 +3091,17 @@ function GarmushkaTool({c,onClose}){
   React.useEffect(()=>()=>{alive.current=false;},[]);
   React.useEffect(()=>{(async()=>{
     try{
+      if(self){   // הנכס עצמו — בלי אקסל, רק תיקיית ה-Drive של התיק
+        const fm=String(c.driveFolderLink||'').match(/\/folders\/([-\w]+)/);
+        if(!fm)throw new Error('לתיק הזה אין קישור לתיקיית Drive');
+        setBook({folderId:fm[1],name:'',wb:null});setPhase('pick');return;
+      }
       const bk=await garmLoadXlsx(c);if(!alive.current)return;
       const names=bk.wb.SheetNames||[];
       setBook(bk);setSheet(names.includes(GARM_DEFAULT_SHEET)?GARM_DEFAULT_SHEET:(names.find(n=>/עסקאות/.test(n))||names[0]||''));setPhase('pick');
     }catch(e){if(alive.current){setErr(e.message);setPhase('pick');}}
   })();},[]);
-  const buildings=React.useMemo(()=>(book&&sheet)?garmBuildings(book.wb,sheet):[],[book,sheet]);
+  const buildings=React.useMemo(()=>self?garmSelfBuildings(c):((book&&sheet)?garmBuildings(book.wb,sheet):[]),[book,sheet,self]);
   // נתיב תיקיית התיק במחשב (כמו כפתור "פתח תיקייה במחשב" בכרטיס התיק) — לא בנייד
   const localDir=React.useMemo(()=>{if(/Android|iPhone|iPad/i.test(navigator.userAgent))return '';const bp=localStorage.getItem('folderBasePath')||'';return (c.folder&&bp?buildFolderPath(bp,c.folder,c.status):'')||c.folderLink||'';},[c]);
   const [off,setOff]=React.useState({});           // בניינים שהוסרו מהאיתור (key→true)
@@ -3037,12 +3134,12 @@ function GarmushkaTool({c,onClose}){
     setErr('');setPhase('save');
     let pk=picked;
     if(Array.isArray(src)){pk=[];src.forEach(b=>((b.res&&b.res.permits)||[]).forEach(p=>p.docs.forEach(d=>{if(d.sel)pk.push({b,p,d});})));}
-    const used={},lf=await extPost({action:'listFiles',folderId:book.folderId,sub:GARM_SUB},45000);
+    const used={},lf=await extPost({action:'listFiles',folderId:book.folderId,sub:SUB},45000);
     // בדיקה מקדימה, לפני שמורידים משהו מאתר ההנדסה: האם סקריפט הביקור כבר תומך בתיקיית "גרמושקות"
-    if(!lf||!lf.ok||lf.sub!==GARM_SUB||!lf.nested){setSaves([]);setErr((lf&&lf.ok)?'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "'+GARM_SUB+'" — צריך לפרוס גרסה חדשה שלו. לא הורד שום קובץ.':'לא ניתן לקרוא את תיקיית התיק ב-Drive'+((lf&&lf.reason)?' ('+lf.reason+')':'')+'. לא הורד שום קובץ.');setPhase('review');return;}
+    if(!lf||!lf.ok||lf.sub!==SUB||!lf.nested){setSaves([]);setErr((lf&&lf.ok)?'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "'+SUB+'" — צריך לפרוס גרסה חדשה שלו. לא הורד שום קובץ.':'לא ניתן לקרוא את תיקיית התיק ב-Drive'+((lf&&lf.reason)?' ('+lf.reason+')':'')+'. לא הורד שום קובץ.');setPhase('review');return;}
     const exist={};((lf&&lf.ok&&lf.files)||[]).forEach(f=>{exist[(f.dir||'')+'/'+String(f.name).replace(/\.\w{2,5}$/,'')]=1;});
     const rows=pk.map(x=>({...x,name:'',status:'wait',note:''}));
-    const show=()=>{if(alive.current)setSaves(rows.map(r=>({name:(r.dir||garmDirName(r.b))+' \\ '+(r.name||garmFileName(r.b,r.p,r.d,'')),status:r.status,note:r.note})));};
+    const show=()=>{if(alive.current)setSaves(rows.map(r=>({name:[r.dir!=null?r.dir:garmDirName(r.b),r.name||garmFileName(r.b,r.p,r.d,'')].filter(Boolean).join(' \\ '),status:r.status,note:r.note})));};
     show();
     for(const r of rows){
       if(!alive.current)return;
@@ -3066,12 +3163,28 @@ function GarmushkaTool({c,onClose}){
         let blob=await fr.blob();
         if(ext==='.pdf'&&blob.type!=='application/pdf')blob=new Blob([blob],{type:'application/pdf'});
         r.status='up';r.note='מעלה ל-Drive…';show();
-        const st=await garmStart(name,blob.type||'application/octet-stream',book.folderId,dir);
+        const st=await garmStart(name,blob.type||'application/octet-stream',book.folderId,dir,SUB);
         if(st.err){r.status='fail';r.note=st.err;show();if(st.fatal){setErr(st.err);break;}continue;}
         let last=0;
         const ok=await garmUpload(st.url,blob,p=>{if(p-last>=0.1){last=p;r.note='מעלה ל-Drive… '+Math.round(p*100)+'%';show();}});
         r.status=ok?'ok':'fail';r.note=ok?(Math.round(blob.size/104857.6)/10+' MB'):'ההעלאה ל-Drive נכשלה';show();
       }catch(e){r.status='fail';r.note=e.message||'נכשל';show();}
+    }
+    // דוח PDF מסכם לתיקיית "גרמושקות" — רק כשהשמירה לא נעצרה באמצע (אין קבצים שעוד מחכים)
+    if(alive.current&&rows.length&&!rows.some(r=>r.status==='wait')){
+      const blds=Array.isArray(src)?src:items;
+      const dt=new Date(),p2=n=>String(n).padStart(2,'0');
+      const rname=_garmClean(`${self?'דוח היתרים - הנכס':'דוח גרמושקות - '+sheet} - ${dt.getFullYear()}-${p2(dt.getMonth()+1)}-${p2(dt.getDate())} ${p2(dt.getHours())}.${p2(dt.getMinutes())}`)+'.pdf';
+      const html=garmReportHtml({title:self?'היתרים וגרמושקות לנכס':'',caseNum:String(c.caseNum||'').trim(),caseName:c.folder||'',sheet:self?'':sheet,when:dt.toLocaleString('he-IL')},blds,rows);
+      const rp={dir:SUB,name:rname,status:'up',note:'יוצר דוח PDF…'};rows.push(rp);show();
+      try{
+        const blob=await garmReportBlob(html);
+        const st=await garmStart(rname,'application/pdf',book.folderId,'',SUB);
+        if(st.err)throw new Error(st.err);
+        const ok=await garmUpload(st.url,blob,()=>{});
+        rp.status=ok?'ok':'fail';rp.note=ok?'דוח מסכם':'העלאת הדוח נכשלה';
+      }catch(e){rp.status='fail';rp.note='הדוח לא נוצר: '+(e.message||'');}
+      show();
     }
     if(alive.current)setPhase('done');
   };
@@ -3089,12 +3202,13 @@ function GarmushkaTool({c,onClose}){
     <div style={{position:'fixed',inset:0,background:'rgba(30,24,16,.45)',zIndex:4000,display:'flex',alignItems:'center',justifyContent:'center',padding:16,direction:'rtl'}}>
       <div style={{background:'#fff',borderRadius:16,width:'100%',maxWidth:760,maxHeight:'92vh',display:'flex',flexDirection:'column',boxShadow:'0 18px 50px rgba(0,0,0,.28)'}}>
         <div style={{padding:'20px 24px 12px',borderBottom:`1px solid ${LINE}`}}>
-          <div style={{fontFamily:SERIF,fontSize:21,color:INK}}>גרמושקות לעסקאות השוואה</div>
-          <div style={{fontSize:12.5,color:'#9a8e84',marginTop:4}}>תיק {String(c.caseNum||'').trim()}{book?' · '+book.name:''} · נשמר בתיקיית "{GARM_SUB}" שבתיקיית התיק ב-Drive</div>
+          <div style={{fontFamily:SERIF,fontSize:21,color:INK}}>{self?'היתרים וגרמושקות לנכס':'גרמושקות לעסקאות השוואה'}</div>
+          <div style={{fontSize:12.5,color:'#9a8e84',marginTop:4}}>תיק {String(c.caseNum||'').trim()}{book&&book.name?' · '+book.name:''} · נשמר בתיקיית "{SUB}" שבתיקיית התיק ב-Drive</div>
         </div>
         <div style={{padding:'14px 24px',overflowY:'auto',flex:1}}>
-          {phase==='load'&&<div style={{fontSize:13.5,color:'#7a6a58'}}>קורא את קובץ האקסל של התיק מה-Drive…</div>}
-          {book&&phase!=='load'&&<div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:12}}>
+          {phase==='load'&&<div style={{fontSize:13.5,color:'#7a6a58'}}>{self?'טוען…':'קורא את קובץ האקסל של התיק מה-Drive…'}</div>}
+          {self&&phase==='pick'&&!buildings.length&&<div style={{fontSize:13.5,color:'#a3271b'}}>בתיק לא רשומים גוש וחלקה — אי אפשר לאתר את תיק הבניין.</div>}
+          {book&&!self&&phase!=='load'&&<div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap',marginBottom:12}}>
             <span style={{fontSize:13,color:'#5a4e44'}}>גיליון:</span>
             <select value={sheet} disabled={busyScan||busySave} onChange={e=>{setSheet(e.target.value);setItems([]);setSaves([]);setOff({});setPhase('pick');}}
               style={{padding:'7px 10px',borderRadius:9,border:'1px solid #e0d5c5',fontSize:13,background:'#fefcf8',fontFamily:'inherit'}}>
@@ -3110,14 +3224,14 @@ function GarmushkaTool({c,onClose}){
               <input type="checkbox" checked={!off[b.key]} onChange={()=>setOff(o=>({...o,[b.key]:!o[b.key]}))} style={{alignSelf:'center'}}/>
               <span style={{fontWeight:600,color:INK}}>גוש {b.gush} חלקה {b.helka}</span>
               <span style={{color:'#7a6a58'}}>{b.address||'ללא כתובת'}{b.city?', '+b.city:''}</span>
-              <span style={{color:'#9a8e84',fontSize:12}}>{b.year?'שנת בנייה '+b.year+' · ':''}{b.count} עסקאות</span>
+              <span style={{color:'#9a8e84',fontSize:12}}>{b.year?'שנת בנייה '+b.year+' · ':''}{b.count?b.count+' עסקאות':''}</span>
             </div>)}
           </div>}
           {(phase==='scan'||phase==='review')&&items.map(b=>(
             <div key={b.key} style={{border:`1px solid ${LINE}`,borderRadius:10,padding:'10px 12px',marginBottom:8}}>
               <div style={{display:'flex',gap:10,alignItems:'center',flexWrap:'wrap'}}>
                 <span style={{fontWeight:600,fontSize:14,color:INK}}>גוש {b.gush} חלקה {b.helka}</span>
-                <span style={{color:'#9a8e84',fontSize:12}}>{b.address||'ללא כתובת'}{b.city?', '+b.city:''}{b.year?' · '+b.year:''} · {b.count} עסקאות</span>
+                <span style={{color:'#9a8e84',fontSize:12}}>{b.address||'ללא כתובת'}{b.city?', '+b.city:''}{b.year?' · '+b.year:''}{b.count?' · '+b.count+' עסקאות':''}</span>
                 <span style={{marginInlineStart:'auto'}}>{b.busy?<span style={{fontSize:12,color:'#8a6d1f'}}>מאתר…</span>:(b.res?resBadge(b.res):<span style={{fontSize:12,color:'#b3a898'}}>ממתין</span>)}</span>
               </div>
               {b.res&&b.res.tikim&&<div style={{fontSize:12,color:'#7a6a58',marginTop:4}}>תיק בניין {[...new Set(((b.res.permits&&b.res.permits.length?b.res.permits:b.res.tikim)).map(t=>t.tik))].join(', ')} · נמצא לפי {b.res.how}</div>}
@@ -3163,7 +3277,7 @@ function GarmushkaTool({c,onClose}){
             {phase==='review'&&<button onClick={scan} style={{...btn,background:'#fff',color:'#6b5e50',border:`1px solid ${LINE}`}}>{items.some(b=>!b.res||b.res.status==='error')?'המשך איתור':'אתר מחדש'}</button>}
             {phase==='done'&&saves.some(x=>x.status==='fail'||x.status==='wait')&&<button onClick={()=>save()} style={{...btn,background:INK,color:GOLD_PALE}}>המשך שמירה</button>}
             {busySave&&<button disabled style={{...btn,...dis}}>שומר…</button>}
-            {phase==='done'&&localDir&&<button onClick={()=>openFolder(localDir.replace(/[\\\/]+$/,'')+'\\'+GARM_SUB)} style={{...btn,background:INK,color:GOLD_PALE}}>פתח את התיקייה במחשב</button>}
+            {phase==='done'&&localDir&&<button onClick={()=>openFolder(localDir.replace(/[\\\/]+$/,'')+'\\'+SUB)} style={{...btn,background:INK,color:GOLD_PALE}}>פתח את התיקייה במחשב</button>}
             <button onClick={onClose} disabled={busySave} style={{...btn,background:'#fff',color:'#6b5e50',border:`1px solid ${LINE}`,...(busySave?{cursor:'default',opacity:.5}:{})}}>{phase==='done'?'סגירה':'ביטול'}</button>
           </div>
         </div>
@@ -3174,6 +3288,7 @@ function GarmushkaTool({c,onClose}){
 // לשונית "קישורים" בכרטיס התיק
 function CaseLinks({c,secStyle}){
   const store=useLinkStore();
+  const [garmSelf,setGarmSelf]=React.useState(false);   // חלון הורדת היתרים וגרמושקות לנכס עצמו
   const [garm,setGarm]=React.useState(false);   // חלון הורדת גרמושקות לעסקאות ההשוואה
   const [edit,setEdit]=React.useState(null);   // {only} — חלון הגדרת קישור יחיד (only=שם) או עריכת הכול (only='')
   const city=normCity(c.city);
@@ -3217,12 +3332,14 @@ function CaseLinks({c,secStyle}){
       <div style={{marginTop:14}}>
         <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
           <button onClick={()=>setEdit({only:''})} style={topBtn}><Icon name="pencil" size={13} color={GOLD2}/>ערוך קישורים</button>
+          {c.driveFolderLink&&/\d/.test(String(c.block||''))&&/\d/.test(String(c.parcel||''))&&<button onClick={()=>setGarmSelf(true)} style={topBtn} title="איתור תיק הבניין של הנכס לפי הגוש והחלקה של התיק, והורדת ההיתרים והגרמושקות שלו"><Icon name="external" size={13} color={GOLD2}/>היתרים וגרמושקות לנכס</button>}
           {c.driveFolderLink&&String(c.caseNum||'').trim()&&<button onClick={()=>setGarm(true)} style={topBtn} title="איתור והורדת הגרמושקות של עסקאות ההשוואה שבאקסל של התיק"><Icon name="external" size={13} color={GOLD2}/>גרמושקות לעסקאות</button>}
         </div>
       </div>
     </div>
     {edit&&<LinksEditor c={c} only={edit.only} onClose={()=>setEdit(null)}/>}
     {garm&&<GarmushkaTool c={c} onClose={()=>setGarm(false)}/>}
+    {garmSelf&&<GarmushkaTool c={c} self onClose={()=>setGarmSelf(false)}/>}
   </>;
 }
 // הודעה קופצת בפתיחת תיק שלעיר שלו עוד לא הוגדרו קישורי עיר (תיקי בניין / תב"ע / GIS).
