@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v158'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v161'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -2873,7 +2873,8 @@ async function cplDocsRaw(sid,req){
     return {guid:g||'',name:c[0]||'',subject:c[1]||'',date:c[2]||''};
   }).filter(d=>d.guid);
 }
-const isPermitGarm=d=>/גרמושק\S*\s+שמהוו/.test(d.subject);
+// מסמכי היתר: כל קטגוריה עם "גרמושקה" (תוכנית ההיתר) וכל קטגוריה עם "היתר בניה" (טופס ההיתר עצמו)
+const isPermitGarm=d=>/גרמושק|היתר\s+בני/.test(d.subject);
 async function cplFileUrl(sid,guid){
   const doc=await cplGet('GetDocumentIFN',`siteid=${sid}&guid=${guid}&arguments=siteid,guid`);
   const a=doc.querySelector('a.download-link')||doc.querySelector('a[href*="/cache/"]');
@@ -2885,25 +2886,24 @@ async function garmResolve(b,sid){
   if(!tikim.length){how='כתובת';tikim=await cplSearchAddr(sid,b.street,b.house);}
   if(!tikim.length)return {status:'notfound',note:'לא נמצא תיק בניין — לא לפי גוש וחלקה ולא לפי כתובת'};
   tikim=tikim.slice(0,6);
-  const minYear=b.year?b.year-10:0;   // היתר ישן ביותר מ-10 שנים משנת הבנייה שייך כנראה לבניין קודם באותה חלקה
   let all=[];
   for(const t of tikim){
-    const reqs=(await cplRequests(sid,t.tik)).filter(r=>r.permit);
+    const reqs=(await cplRequests(sid,t.tik)).filter(r=>r.permit||r.permitDate);   // בקשה עם מספר היתר או עם תאריך היתר — בלי סינון לפי שנה
     reqs.forEach(r=>all.push({...r,tik:t.tik,tikAddress:t.address,py:_yearOf(r.permitDate)}));
   }
-  if(!all.length)return {status:'nogarm',how,tikim,note:'נמצא תיק בניין, אבל אין בו בקשה עם היתר'};
+  if(!all.length)return {status:'nogarm',how,tikim,note:'נמצא תיק בניין, אבל אין בו בקשה עם מספר היתר או תאריך היתר'};
   const byParcel=how==='גוש וחלקה';   // המזהה הוא גוש+חלקה; איתור לפי כתובת הוא גיבוי בלבד — הקבצים שלו לא מסומנים מראש
-  let chosen=minYear?all.filter(r=>r.py>=minYear):all,note='';
-  if(!chosen.length){chosen=all;note='לא נמצא היתר שמתאים לשנת הבנייה ('+b.year+') — מוצגים כל ההיתרים שבתיק';}
+  const chosen=all;let note='';
   const permits=[];
   for(const r of chosen){
-    const docs=(await cplDocs(sid,r.num)).filter(isPermitGarm).map(d=>({...d,sel:byParcel}));
+    const docs=(await cplDocs(sid,r.num)).filter(isPermitGarm).map(d=>({...d,sel:true}));
     permits.push({...r,docs});
   }
   const n=permits.reduce((s,p)=>s+p.docs.length,0);
-  if(!n)return {status:'nogarm',how,tikim,permits,note:note||'נמצאו היתרים, אבל אין בהם מסמך בקטגוריה "גרמושקה שמהווה היתר"'};
-  if(!byParcel)note='לא נמצא תיק בניין לפי גוש '+b.gush+' חלקה '+b.helka+' — אותר לפי כתובת בלבד, וייתכן שזה תיק של חלקה אחרת. הקבצים לא סומנו: לאמת ולסמן ידנית.'+(note?' · '+note:'');
-  return {status:'ok',how,tikim,permits,note};
+  if(!n)return {status:'nogarm',how,tikim,permits,note:note||'נמצאו '+permits.length+' בקשות עם היתר, אבל אין בהן מסמך בקטגוריית גרמושקה או היתר בניה'};
+  if(!byParcel)note='לא נמצא תיק בניין לפי גוש '+b.gush+' חלקה '+b.helka+' — אותר לפי כתובת בלבד, וייתכן שזה תיק של חלקה אחרת. הקבצים נשמרים בתיקייה נפרדת שמסומנת "לפי כתובת - לאמת".'+(note?' · '+note:'');
+  const emp=permits.filter(p=>!p.docs.length).map(p=>'בקשה '+p.num+' ('+(p.permit?'היתר '+p.permit:'היתר מ-'+p.permitDate)+')');
+  return {status:'ok',how,byAddr:!byParcel,tikim,permits,note,info:emp.length?'בלי מסמכי היתר באתר: '+emp.join(', '):''};
 }
 let _xlsxLibP=null;
 function loadXlsxLib(){
@@ -2955,10 +2955,10 @@ function garmBuildings(wb,sheet){
   }
   return Object.values(by);
 }
-async function garmStart(name,type,folderId){
-  const j=await extPost({action:'startUpload',name,mimeType:type,origin:location.origin,folderId,sub:GARM_SUB},30000);
+async function garmStart(name,type,folderId,dir){
+  const j=await extPost({action:'startUpload',name,mimeType:type,origin:location.origin,folderId,sub:GARM_SUB,sub2:dir},30000);
   if(!(j&&j.ok&&j.uploadUrl))return {err:(j&&j.reason)||'לא ניתן לפתוח העלאה ל-Drive'};
-  if(j.sub!==GARM_SUB)return {err:'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "גרמושקות" — צריך לפרוס גרסה חדשה שלו',fatal:true};
+  if(j.sub!==GARM_SUB||j.sub2!==dir)return {err:'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "גרמושקות" — צריך לפרוס גרסה חדשה שלו',fatal:true};
   return {url:j.uploadUrl};
 }
 async function garmUpload(url,blob,onProg){
@@ -2982,7 +2982,11 @@ async function garmUpload(url,blob,onProg){
   }
   const st=await vuStatus(url);return !!(st&&st.done);
 }
-const garmFileName=(b,p,d,ext)=>(`${b.address||''} (${b.gush}-${b.helka}) - היתר ${p.permit} - ${d.name||'גרמושקה'}`).replace(/\.(pdf|dwf|dwg|tif|tiff|jpg)$/i,'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim().slice(0,110)+ext;
+const _garmClean=x=>String(x||'').replace(/[\\/:*?"<>|]+/g,' ').replace(/\s+/g,' ').trim();
+// תת-תיקייה לבניין: "הנצחון 7 (4042-141)"; בניין שאותר רק לפי כתובת מסומן בשם התיקייה
+const garmDirName=b=>_garmClean(`${b.address||'ללא כתובת'} (${b.gush}-${b.helka})`+((b.res&&b.res.byAddr)?' - לפי כתובת - לאמת':'')).slice(0,110);
+// שם קובץ נקי, בלי הקוד של העירייה: "היתר 354 (1972) - גרמושקה" / "בקשה 781133 (1978) - היתר"
+const garmFileName=(b,p,d,ext)=>_garmClean(`${p.permit?'היתר '+p.permit:'בקשה '+p.num}${p.py?' ('+p.py+')':''} - ${/גרמושק/.test(d.subject||'')?'גרמושקה':'היתר'}`)+ext;
 
 function GarmushkaTool({c,onClose}){
   const [phase,setPhase]=React.useState('load');   // load / pick / scan / review / save / done
@@ -3001,6 +3005,8 @@ function GarmushkaTool({c,onClose}){
     }catch(e){if(alive.current){setErr(e.message);setPhase('pick');}}
   })();},[]);
   const buildings=React.useMemo(()=>(book&&sheet)?garmBuildings(book.wb,sheet):[],[book,sheet]);
+  // נתיב תיקיית התיק במחשב (כמו כפתור "פתח תיקייה במחשב" בכרטיס התיק) — לא בנייד
+  const localDir=React.useMemo(()=>{if(/Android|iPhone|iPad/i.test(navigator.userAgent))return '';const bp=localStorage.getItem('folderBasePath')||'';return (c.folder&&bp?buildFolderPath(bp,c.folder,c.status):'')||c.folderLink||'';},[c]);
   const [off,setOff]=React.useState({});           // בניינים שהוסרו מהאיתור (key→true)
   const chosenB=(buildings||[]).filter(b=>!off[b.key]);
   const patch=(key,p)=>setItems(xs=>xs.map(x=>x.key===key?{...x,...p}:x));
@@ -3012,34 +3018,41 @@ function GarmushkaTool({c,onClose}){
       if(!alive.current)return;
       const sid=cplSiteId(b.city,linkStore.defs)||cplSiteId(c.city,linkStore.defs);
       if(!sid){patch(b.key,{res:{status:'nosite',note:`ל${b.city||'עיר הזו'} אין קישור תיקי בניין במערכת הנתמכת (complot) — איתור ידני`}});continue;}
-      patch(b.key,{busy:true,sid});
+      b.sid=sid;patch(b.key,{busy:true,sid});
       let res;
       let blocked=false;
       try{res=await garmResolve(b,sid);}catch(e){blocked=!!e.blocked;res={status:'error',note:e.message||'שגיאת תקשורת עם אתר ההנדסה'};}
-      patch(b.key,{busy:false,res});
-      if(blocked){if(alive.current)setErr('האיתור נעצר: '+res.note);break;}   // לא ממשיכים לבניינים הבאים מול שרת חוסם
+      b.res=res;patch(b.key,{busy:false,res});
+      if(blocked){if(alive.current){setErr('האיתור נעצר: '+res.note);setPhase('review');}return;}   // לא ממשיכים מול שרת חוסם; ממשיכים ידנית ב"המשך"
     }
-    if(alive.current)setPhase('review');
+    if(!alive.current)return;
+    // הוראה אחת: בסיום האיתור עוברים ישר לשמירה, בלי שלב אישור
+    if(list.some(b=>b.res&&(b.res.permits||[]).some(p=>p.docs.length)))await save(list);
+    else setPhase('done');
   };
   const toggle=(key,pi,di)=>setItems(xs=>xs.map(x=>x.key!==key?x:{...x,res:{...x.res,permits:x.res.permits.map((p,i)=>i!==pi?p:{...p,docs:p.docs.map((d,j)=>j!==di?d:{...d,sel:!d.sel})})}}));
   const picked=[];
   items.forEach(b=>((b.res&&b.res.permits)||[]).forEach(p=>p.docs.forEach(d=>{if(d.sel)picked.push({b,p,d});})));
-  const save=async()=>{
+  const save=async(src)=>{
     setErr('');setPhase('save');
+    let pk=picked;
+    if(Array.isArray(src)){pk=[];src.forEach(b=>((b.res&&b.res.permits)||[]).forEach(p=>p.docs.forEach(d=>{if(d.sel)pk.push({b,p,d});})));}
     const used={},lf=await extPost({action:'listFiles',folderId:book.folderId,sub:GARM_SUB},45000);
     // בדיקה מקדימה, לפני שמורידים משהו מאתר ההנדסה: האם סקריפט הביקור כבר תומך בתיקיית "גרמושקות"
-    if(!lf||!lf.ok||lf.sub!==GARM_SUB){setSaves([]);setErr((lf&&lf.ok)?'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "'+GARM_SUB+'" — צריך לפרוס גרסה חדשה שלו. לא הורד שום קובץ.':'לא ניתן לקרוא את תיקיית התיק ב-Drive'+((lf&&lf.reason)?' ('+lf.reason+')':'')+'. לא הורד שום קובץ.');setPhase('review');return;}
-    const exist={};((lf&&lf.ok&&lf.files)||[]).forEach(f=>{exist[String(f.name).replace(/\.\w{2,5}$/,'')]=1;});
-    const rows=picked.map(x=>({...x,name:'',status:'wait',note:''}));
-    const show=()=>{if(alive.current)setSaves(rows.map(r=>({name:r.name||(r.b.address+' — '+(r.d.name||'גרמושקה')),status:r.status,note:r.note})));};
+    if(!lf||!lf.ok||lf.sub!==GARM_SUB||!lf.nested){setSaves([]);setErr((lf&&lf.ok)?'סקריפט הביקור החיצוני עוד לא עודכן לתמיכה בתיקיית "'+GARM_SUB+'" — צריך לפרוס גרסה חדשה שלו. לא הורד שום קובץ.':'לא ניתן לקרוא את תיקיית התיק ב-Drive'+((lf&&lf.reason)?' ('+lf.reason+')':'')+'. לא הורד שום קובץ.');setPhase('review');return;}
+    const exist={};((lf&&lf.ok&&lf.files)||[]).forEach(f=>{exist[(f.dir||'')+'/'+String(f.name).replace(/\.\w{2,5}$/,'')]=1;});
+    const rows=pk.map(x=>({...x,name:'',status:'wait',note:''}));
+    const show=()=>{if(alive.current)setSaves(rows.map(r=>({name:(r.dir||garmDirName(r.b))+' \\ '+(r.name||garmFileName(r.b,r.p,r.d,'')),status:r.status,note:r.note})));};
     show();
     for(const r of rows){
       if(!alive.current)return;
       try{
+        const dir=garmDirName(r.b);r.dir=dir;
         let base=garmFileName(r.b,r.p,r.d,'');
-        if(used[base]){used[base]++;base+=` (${used[base]})`;}else used[base]=1;
+        const uk=dir+'/'+base;
+        if(used[uk]){used[uk]++;base+=` (${used[uk]})`;}else used[uk]=1;
         r.name=base;
-        if(exist[base]){r.status='skip';r.note='כבר קיים בתיקייה';show();continue;}   // בלי לפנות לשרת ההנדסה
+        if(exist[dir+'/'+base]){r.status='skip';r.note='כבר קיים בתיקייה';show();continue;}   // בלי לפנות לשרת ההנדסה
         r.status='get';r.note='מוריד מאתר ההנדסה (לאט)…';show();
         let url;
         try{url=await cplFileUrl(r.b.sid,r.d.guid);}catch(e){if(e.blocked){r.status='fail';r.note='נעצר';show();setErr('השמירה נעצרה: '+e.message);break;}throw e;}
@@ -3053,7 +3066,7 @@ function GarmushkaTool({c,onClose}){
         let blob=await fr.blob();
         if(ext==='.pdf'&&blob.type!=='application/pdf')blob=new Blob([blob],{type:'application/pdf'});
         r.status='up';r.note='מעלה ל-Drive…';show();
-        const st=await garmStart(name,blob.type||'application/octet-stream',book.folderId);
+        const st=await garmStart(name,blob.type||'application/octet-stream',book.folderId,dir);
         if(st.err){r.status='fail';r.note=st.err;show();if(st.fatal){setErr(st.err);break;}continue;}
         let last=0;
         const ok=await garmUpload(st.url,blob,p=>{if(p-last>=0.1){last=p;r.note='מעלה ל-Drive… '+Math.round(p*100)+'%';show();}});
@@ -3090,7 +3103,7 @@ function GarmushkaTool({c,onClose}){
             <span style={{fontSize:12.5,color:'#9a8e84'}}>{buildings===null?'בגיליון הזה אין עמודות גוש / חלקה':`${buildings.reduce((s,b)=>s+b.count,0)} עסקאות · ${buildings.length} בניינים`}</span>
           </div>}
           {(phase==='pick'||phase==='scan')&&buildings&&buildings.length>0&&<div style={{fontSize:12.5,color:'#8a6d1f',background:'#fff7e0',borderRadius:9,padding:'8px 12px',marginBottom:10,lineHeight:1.6}}>
-            האיתור איטי בכוונה — בקשה אחת כל {CPL_GAP/1000} שניות, כדי שאתר ההנדסה לא ינעל את המשרד. {chosenB.length} בניינים = כ-{Math.max(1,Math.round(chosenB.length*4*CPL_GAP/60000))} דקות (פחות, אם חלק כבר אותר בעבר). אפשר להשאיר את החלון פתוח ולעבוד בינתיים בלשונית אחרת של הדפדפן.
+            לחיצה אחת: הכלי מאתר ואז שומר הכול לבד, בלי שאלות באמצע. הוא איטי בכוונה — בקשה אחת כל {CPL_GAP/1000} שניות, כדי שאתר ההנדסה לא ינעל את המשרד. {chosenB.length} בניינים = כ-{Math.max(1,Math.round(chosenB.length*4*CPL_GAP/60000))} דקות (פחות, אם חלק כבר אותר בעבר). אפשר להשאיר את החלון פתוח ולעבוד בינתיים בלשונית אחרת של הדפדפן.
           </div>}
           {phase==='pick'&&buildings&&buildings.length>0&&<div style={{border:`1px solid ${LINE}`,borderRadius:10,overflow:'hidden'}}>
             {buildings.map((b,i)=><div key={b.key} style={{display:'flex',gap:10,padding:'8px 12px',fontSize:13,borderTop:i?`1px solid ${LINE}`:'none',alignItems:'baseline',flexWrap:'wrap'}}>
@@ -3108,15 +3121,16 @@ function GarmushkaTool({c,onClose}){
                 <span style={{marginInlineStart:'auto'}}>{b.busy?<span style={{fontSize:12,color:'#8a6d1f'}}>מאתר…</span>:(b.res?resBadge(b.res):<span style={{fontSize:12,color:'#b3a898'}}>ממתין</span>)}</span>
               </div>
               {b.res&&b.res.tikim&&<div style={{fontSize:12,color:'#7a6a58',marginTop:4}}>תיק בניין {[...new Set(((b.res.permits&&b.res.permits.length?b.res.permits:b.res.tikim)).map(t=>t.tik))].join(', ')} · נמצא לפי {b.res.how}</div>}
+              {b.res&&b.res.info&&<div style={{fontSize:12,color:'#7a6a58',marginTop:4}}>{b.res.info}</div>}
               {b.res&&b.res.note&&<div style={{fontSize:12,color:b.res.status==='ok'?'#8a6d1f':'#a3271b',marginTop:4}}>{b.res.note}</div>}
               {b.res&&(b.res.permits||[]).filter(p=>p.docs.length).map((p,pi0)=>{const pi=b.res.permits.indexOf(p);return(
                 <div key={p.num} style={{marginTop:8,paddingTop:8,borderTop:`1px dashed ${LINE}`}}>
-                  <div style={{fontSize:12.5,color:'#5a4e44',fontWeight:600}}>היתר {p.permit} · {p.permitDate} <span style={{fontWeight:400,color:'#9a8e84'}}>(בקשה {p.num})</span></div>
+                  <div style={{fontSize:12.5,color:'#5a4e44',fontWeight:600}}>היתר {p.permit||'ללא מספר'}{p.permitDate?' · '+p.permitDate:' · ללא תאריך'} <span style={{fontWeight:400,color:'#9a8e84'}}>(בקשה {p.num})</span></div>
                   {p.docs.map((d,di)=>(
                     <label key={d.guid} style={{display:'flex',gap:8,alignItems:'center',fontSize:13,padding:'3px 0',cursor:'pointer'}}>
                       <input type="checkbox" checked={!!d.sel} onChange={()=>toggle(b.key,pi,di)}/>
                       <span style={{color:INK}}>{d.name||'(ללא שם)'}</span>
-                      <span style={{color:'#9a8e84',fontSize:12}}>{d.date}</span>
+                      <span style={{color:'#9a8e84',fontSize:12}}>{String(d.subject||'').replace(/^.*-\s*/,'')}{d.date?' · '+d.date:''}</span>
                     </label>))}
                 </div>);})}
             </div>))}
@@ -3127,21 +3141,29 @@ function GarmushkaTool({c,onClose}){
               <span style={{color:stColor[s.status],fontSize:12,whiteSpace:'nowrap'}}>{s.note}</span>
             </div>)}
           </div>}
+          {phase==='done'&&items.some(b=>!b.res||b.res.status!=='ok'||b.res.note||b.res.info)&&<div style={{marginTop:10,border:`1px solid ${LINE}`,borderRadius:10,padding:'8px 12px'}}>
+            <div style={{fontSize:12.5,fontWeight:600,color:'#5a4e44',marginBottom:4}}>לבדיקה ידנית</div>
+            {items.filter(b=>!b.res||b.res.status!=='ok'||b.res.note||b.res.info).map(b=><div key={b.key} style={{fontSize:12.5,color:'#7a6a58',padding:'3px 0',lineHeight:1.5}}>
+              <b style={{color:INK}}>גוש {b.gush} חלקה {b.helka}</b> · {b.address||'ללא כתובת'} — <span style={{color:(b.res&&b.res.status==='ok')?'#8a6d1f':'#a3271b'}}>{!b.res?'לא נבדק':[b.res.status!=='ok'||b.res.note?b.res.note:'',b.res.info].filter(Boolean).join(' · ')}</span>
+            </div>)}
+          </div>}
           {phase==='done'&&<div style={{fontSize:13,color:'#5a4e44',marginTop:10}}>
             הסתיים: {saves.filter(s=>s.status==='ok').length} נשמרו · {saves.filter(s=>s.status==='skip').length} כבר היו · {saves.filter(s=>s.status==='fail').length} נכשלו.
-            {c.driveFolderLink&&<> <a href={c.driveFolderLink} target="_blank" rel="noopener noreferrer" style={{color:'#8a6d1f',fontWeight:600}}>פתיחת תיקיית התיק ב-Drive</a></>}
+            {!localDir&&c.driveFolderLink&&<> <a href={c.driveFolderLink} target="_blank" rel="noopener noreferrer" style={{color:'#8a6d1f',fontWeight:600}}>פתיחת תיקיית התיק ב-Drive</a></>}
+            {localDir&&saves.some(s=>s.status==='ok')&&<div style={{fontSize:12,color:'#9a8e84',marginTop:4}}>קבצים חדשים מופיעים במחשב אחרי שהסנכרון של Google Drive מסיים — בדרך כלל תוך דקה.</div>}
           </div>}
         </div>
         <div style={{padding:'12px 24px 18px',borderTop:`1px solid ${LINE}`}}>
           {err&&<div style={{fontSize:12.5,color:'#dc2626',marginBottom:8}}>{err}</div>}
           <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
-            {phase==='pick'&&<button onClick={scan} disabled={!chosenB.length} style={{...btn,background:INK,color:GOLD_PALE,...(!chosenB.length?dis:{})}}>אתר גרמושקות ({chosenB.length})</button>}
+            {phase==='pick'&&<button onClick={scan} disabled={!chosenB.length} style={{...btn,background:INK,color:GOLD_PALE,...(!chosenB.length?dis:{})}}>אתר והורד ({chosenB.length})</button>}
             {phase==='pick'&&buildings&&buildings.length>1&&<button onClick={()=>{const o={};buildings.forEach((b,i)=>{if(i)o[b.key]=true;});setOff(o);}} style={{...btn,background:'#fff',color:'#6b5e50',border:`1px solid ${LINE}`}}>רק הראשון</button>}
             {busyScan&&<button disabled style={{...btn,...dis}}>מאתר…</button>}
-            {phase==='review'&&<button onClick={save} disabled={!picked.length} style={{...btn,background:INK,color:GOLD_PALE,...(!picked.length?dis:{})}}>שמור {picked.length} קבצים ב-Drive</button>}
+            {phase==='review'&&<button onClick={()=>save()} disabled={!picked.length} style={{...btn,background:INK,color:GOLD_PALE,...(!picked.length?dis:{})}}>שמור {picked.length} קבצים ב-Drive</button>}
             {phase==='review'&&<button onClick={scan} style={{...btn,background:'#fff',color:'#6b5e50',border:`1px solid ${LINE}`}}>{items.some(b=>!b.res||b.res.status==='error')?'המשך איתור':'אתר מחדש'}</button>}
-            {phase==='done'&&saves.some(x=>x.status==='fail'||x.status==='wait')&&<button onClick={save} style={{...btn,background:INK,color:GOLD_PALE}}>המשך שמירה</button>}
+            {phase==='done'&&saves.some(x=>x.status==='fail'||x.status==='wait')&&<button onClick={()=>save()} style={{...btn,background:INK,color:GOLD_PALE}}>המשך שמירה</button>}
             {busySave&&<button disabled style={{...btn,...dis}}>שומר…</button>}
+            {phase==='done'&&localDir&&<button onClick={()=>openFolder(localDir.replace(/[\\\/]+$/,'')+'\\'+GARM_SUB)} style={{...btn,background:INK,color:GOLD_PALE}}>פתח את התיקייה במחשב</button>}
             <button onClick={onClose} disabled={busySave} style={{...btn,background:'#fff',color:'#6b5e50',border:`1px solid ${LINE}`,...(busySave?{cursor:'default',opacity:.5}:{})}}>{phase==='done'?'סגירה':'ביטול'}</button>
           </div>
         </div>
