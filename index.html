@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v170'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v171'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -904,7 +904,7 @@ function parseCoords(text){
   if(a==null)return null;
   if(a>33.6&&b<33.6){const t=a;a=b;b=t;}   // הוזן אורך לפני רוחב
   if(!(a>=29.3&&a<=33.6&&b>=34&&b<=36))return null;
-  return {lat:+a.toFixed(5),lon:+b.toFixed(5)};
+  return {lat:+a.toFixed(6),lon:+b.toFixed(6)};
 }
 
 // ═══════════════ HELPERS ══════════════════════════════════════════
@@ -2405,7 +2405,7 @@ async function ensureSheetTab(title,header,rows){
 // מילוי תבנית אחת לתיק — מחזיר כפתור אחד, או כפתור לכל חלקה כשבתיק יש כמה חלקות והתבנית משתמשת ב-{חלקה}
 function fillLink(name,tpl,c){
   // Waze: כשהוזנו בתיק קואורדינטות — ניווט ישר לנקודה (גובר על הכתובת, שלא תמיד נמצאת ב-Waze)
-  if(name==='Waze'){const k=parseCoords(c&&c.coords);if(k)return [{name,url:`https://waze.com/ul?ll=${k.lat},${k.lon}&navigate=yes`,ok:true,need:'',desc:`קואורדינטות ${k.lat}, ${k.lon}`}];}
+  if(name==='Waze'){const k=parseCoords(c&&c.coords);if(k)return [{name,url:`https://waze.com/ul?ll=${k.lat.toFixed(6)},${k.lon.toFixed(6)}&navigate=yes`,ok:true,need:'',desc:`קואורדינטות ${k.lat.toFixed(6)}, ${k.lon.toFixed(6)}`}];}
   const parcels=[...new Set(String(c.parcel||'').match(/\d+/g)||[])];
   const keys=[...new Set((tpl.match(/\{([^}]+)\}/g)||[]).map(k=>k.slice(1,-1).trim()))];
   const variants=(keys.includes('חלקה')&&parcels.length>1)?parcels:[null];
@@ -2711,17 +2711,13 @@ function CoordsField({c,onUpdateCase}){
     if(t){
       const p=parseCoords(t);
       if(!p){setMsg({err:/goo\.gl/i.test(t)?'קישור מקוצר לא ניתן לפענוח — יש להדביק את המספרים עצמם (לחיצה ימנית על הנקודה בגוגל מפות ← לחיצה על הקואורדינטות)':'לא זוהו קואורדינטות בתחום ישראל. דוגמה: 31.25300, 34.79150'});return;}
-      val=`${p.lat}, ${p.lon}`;
+      val=`${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;   // 6 ספרות, כולל אפסים — בדיוק כפי שמועתק מ-GovMap
     }
     try{
       await putExtraCell('BC',c._row,val);
       last.current=val;setTxt(val);
       if(onUpdateCase)onUpdateCase(c._row,{coords:val});
-      // קואורדינטות מעוגלות (עד 3 ספרות משמעותיות אחרי הנקודה, למשל 31.640000) — דיוק של מאות מטרים עד ק"מ; להזהיר
-      const dec=x=>((String(x).split('.')[1])||'').length;
-      const coarse=val&&dec(val.split(',')[0].trim())<=3&&dec(val.split(',')[1].trim())<=3;
-      setMsg(coarse?{err:'נשמר, אבל הקואורדינטות מעוגלות ('+val+') — הדיוק הוא מאות מטרים ויותר, ו-Waze עלול להוביל למקום אחר. כדאי להעתיק נקודה מדויקת מגוגל מפות / GovMap (5–6 ספרות אחרי הנקודה).'}
-        :{ok:val?'נשמר ✓ — Waze ינווט לנקודה הזו':'הקואורדינטות נמחקו ✓'});
+      setMsg({ok:val?'נשמר ✓ — Waze ינווט לנקודה הזו':'הקואורדינטות נמחקו ✓'});
     }catch(e){setMsg({err:'השמירה נכשלה: '+(e.message||e)});}
   };
   return <div style={{marginTop:14}}>
@@ -4392,7 +4388,7 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
   const [personFilter,setPersonFilter]=useState('');
   const [daysFilter,setDaysFilter]=useState('all');
   const [onlyNoTask,setOnlyNoTask]=useState(false);
-  // מצב ביקור (נייד בלבד): מוצגים רק תיקים בסטטוס "תואם ביקור" ו"בשלבי תיאום ביקור" — בלי סינון אדם/ימים
+  // מצב ביקור (נייד בלבד): רק תיקים בסטטוס "תואם ביקור" / "בשלבי תיאום ביקור" שיש בהם משימה של המשתמש המחובר — בלי סינון ימים
   const [visitModeRaw,setVisitModeRaw]=useState(()=>{try{return localStorage.getItem('visitMode')==='1';}catch(_){return false;}});
   const visitMode=!!isMobile&&visitModeRaw;
   const toggleVisitMode=()=>setVisitModeRaw(v=>{const n=!v;try{localStorage.setItem('visitMode',n?'1':'0');}catch(_){}return n;});
@@ -4444,7 +4440,10 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
       return projects.filter(p=>caseMatches(q,p,byRow.get(p._row)));
     }
     let arr=[...activeProjects];
-    if(visitMode)return arr.filter(p=>VISIT_MODE_STATUSES.includes(p.status));
+    if(visitMode){
+      const myF={'יוסי':'yossi','מיכאל':'michael','פייגי':'feigi'}[_currentUserName];
+      return arr.filter(p=>VISIT_MODE_STATUSES.includes(p.status)&&(!myF||splitTasks(p[myF]).length>0));
+    }
     if(personFilter==='יוסי')arr=arr.filter(p=>p.yossi);
     if(personFilter==='מיכאל')arr=arr.filter(p=>p.michael);
     if(personFilter==='פייגי')arr=arr.filter(p=>p.feigi);
