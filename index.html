@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v169'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v170'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -138,6 +138,7 @@ const STATUS_META={
   'בהמתנה':                            {bg:'#1c1c1c',fg:'#d9af34',dot:'#d9af34',order:9},
 };
 const STATUS_ORDER=Object.entries(STATUS_META).sort((a,b)=>a[1].order-b[1].order).map(e=>e[0]);
+const VISIT_MODE_STATUSES=['תואם ביקור','בשלבי תיאום ביקור'];   // "מצב ביקור" בנייד
 const STATUS_REQUIRE_DUE=['בשלבי תיאום ביקור','תואם ביקור','בבדיקה לאחר ביקור','בכתיבה','בבדיקה'];
 
 // ═══════════════ COLUMN INDICES ══════════════════════════════════
@@ -2716,7 +2717,11 @@ function CoordsField({c,onUpdateCase}){
       await putExtraCell('BC',c._row,val);
       last.current=val;setTxt(val);
       if(onUpdateCase)onUpdateCase(c._row,{coords:val});
-      setMsg({ok:val?'נשמר ✓ — Waze ינווט לנקודה הזו':'הקואורדינטות נמחקו ✓'});
+      // קואורדינטות מעוגלות (עד 3 ספרות משמעותיות אחרי הנקודה, למשל 31.640000) — דיוק של מאות מטרים עד ק"מ; להזהיר
+      const dec=x=>((String(x).split('.')[1])||'').length;
+      const coarse=val&&dec(val.split(',')[0].trim())<=3&&dec(val.split(',')[1].trim())<=3;
+      setMsg(coarse?{err:'נשמר, אבל הקואורדינטות מעוגלות ('+val+') — הדיוק הוא מאות מטרים ויותר, ו-Waze עלול להוביל למקום אחר. כדאי להעתיק נקודה מדויקת מגוגל מפות / GovMap (5–6 ספרות אחרי הנקודה).'}
+        :{ok:val?'נשמר ✓ — Waze ינווט לנקודה הזו':'הקואורדינטות נמחקו ✓'});
     }catch(e){setMsg({err:'השמירה נכשלה: '+(e.message||e)});}
   };
   return <div style={{marginTop:14}}>
@@ -4387,6 +4392,10 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
   const [personFilter,setPersonFilter]=useState('');
   const [daysFilter,setDaysFilter]=useState('all');
   const [onlyNoTask,setOnlyNoTask]=useState(false);
+  // מצב ביקור (נייד בלבד): מוצגים רק תיקים בסטטוס "תואם ביקור" ו"בשלבי תיאום ביקור" — בלי סינון אדם/ימים
+  const [visitModeRaw,setVisitModeRaw]=useState(()=>{try{return localStorage.getItem('visitMode')==='1';}catch(_){return false;}});
+  const visitMode=!!isMobile&&visitModeRaw;
+  const toggleVisitMode=()=>setVisitModeRaw(v=>{const n=!v;try{localStorage.setItem('visitMode',n?'1':'0');}catch(_){}return n;});
   const [panelProject,setPanelProject]=useState(null);
   const [panelAnchor,setPanelAnchor]=useState(null);
   const [collapsed,setCollapsed]=useState(()=>initialClosed(settings,'projects'));
@@ -4435,6 +4444,7 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
       return projects.filter(p=>caseMatches(q,p,byRow.get(p._row)));
     }
     let arr=[...activeProjects];
+    if(visitMode)return arr.filter(p=>VISIT_MODE_STATUSES.includes(p.status));
     if(personFilter==='יוסי')arr=arr.filter(p=>p.yossi);
     if(personFilter==='מיכאל')arr=arr.filter(p=>p.michael);
     if(personFilter==='פייגי')arr=arr.filter(p=>p.feigi);
@@ -4449,31 +4459,31 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
     }
     if(onlyNoTask)arr=arr.filter(projNoTaskFlag);
     return arr;
-  },[projects,activeProjects,search,personFilter,daysFilter,onlyNoTask,managed]);
+  },[projects,activeProjects,search,personFilter,daysFilter,onlyNoTask,managed,visitMode]);
   const noTaskCount=useMemo(()=>activeProjects.filter(projNoTaskFlag).length,[activeProjects]);
   // תיקים סגורים (הסתיים/בוטל) שנשארה בהם משימה פתוחה — קבוצה נפרדת בראש המסך; לא נספרים כפעילים
   const closedShown=useMemo(()=>{
     let arr=[...(closedTasks||[])];
     const q=search.trim().toLowerCase();
     if(q){const byRow=new Map((managed||[]).map(c=>[c._row,c]));return arr.filter(p=>caseMatches(q,p,byRow.get(p._row)));}
-    if(onlyNoTask)return [];
+    if(onlyNoTask||visitMode)return [];
     if(personFilter==='יוסי')arr=arr.filter(p=>p.yossi);
     if(personFilter==='מיכאל')arr=arr.filter(p=>p.michael);
     if(personFilter==='פייגי')arr=arr.filter(p=>p.feigi);
     return arr;
-  },[closedTasks,search,personFilter,onlyNoTask,managed]);
+  },[closedTasks,search,personFilter,onlyNoTask,managed,visitMode]);
 
   // תיקי "ממתין ללקוח" שיש בהם משימה פתוחה — קבוצה נפרדת בתחתית המסך; לא נספרים כפעילים.
   // (בחיפוש הם כבר מופיעים בקבוצות הסטטוס הרגילות, ולכן הקבוצה הזו ריקה אז.)
   const waitingShown=useMemo(()=>{
-    if(search.trim()||onlyNoTask)return [];
+    if(search.trim()||onlyNoTask||visitMode)return [];
     const has=(p,f)=>splitTasks(p[f]).length>0;
     let arr=projects.filter(p=>CLIENT_STATUSES.includes(p.status)&&projHasTask(p));
     if(personFilter==='יוסי')arr=arr.filter(p=>has(p,'yossi'));
     if(personFilter==='מיכאל')arr=arr.filter(p=>has(p,'michael'));
     if(personFilter==='פייגי')arr=arr.filter(p=>has(p,'feigi'));
     return sortByPriority(arr);
-  },[projects,search,personFilter,onlyNoTask]);
+  },[projects,search,personFilter,onlyNoTask,visitMode]);
 
   const groups=useMemo(()=>{
     const byStatus={};
@@ -4536,9 +4546,11 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
             <option value="">כל הנציגים</option>
             {['יוסי','מיכאל','פייגי'].map(p=><option key={p} value={p}>{p}</option>)}
           </select>}
-          <SegGroup value={daysFilter} onChange={setDaysFilter}
-            options={isMobile?[['all','הכל'],['today','היום'],['week','שבוע']]:[['all','הכל'],['today','היום'],['2days','יומיים'],['week','שבוע']]}/>
-          {noTaskCount>0&&<button onClick={()=>setOnlyNoTask(v=>!v)} title="תיקים פעילים ללא משימה משויכת"
+          {isMobile&&<button onClick={toggleVisitMode} title="מצב ביקור — רק תיקים בתיאום ביקור ותואם ביקור"
+            style={{...inp,padding:'6px 12px',fontSize:12.5,cursor:'pointer',fontWeight:700,whiteSpace:'nowrap',border:`1px solid ${visitMode?GOLD2:'#e0d5c5'}`,background:visitMode?GOLD:'#fff',color:visitMode?'#1a0e00':'#5a4e44',display:'flex',alignItems:'center',gap:5}}><Icon name="calendar" size={13}/>מצב ביקור{visitMode?' ✓':''}</button>}
+          {!visitMode&&<SegGroup value={daysFilter} onChange={setDaysFilter}
+            options={isMobile?[['all','הכל'],['today','היום'],['week','שבוע']]:[['all','הכל'],['today','היום'],['2days','יומיים'],['week','שבוע']]}/>}
+          {!visitMode&&noTaskCount>0&&<button onClick={()=>setOnlyNoTask(v=>!v)} title="תיקים פעילים ללא משימה משויכת"
             style={{...inp,padding:'6px 12px',fontSize:12.5,cursor:'pointer',fontWeight:600,whiteSpace:'nowrap',border:`1px solid ${onlyNoTask?'#dc2626':'#fecaca'}`,background:onlyNoTask?'#dc2626':'#fef2f2',color:onlyNoTask?'#fff':'#b91c1c',display:'flex',alignItems:'center',gap:5}}><Icon name="alert" size={13}/>ללא משימה ({noTaskCount})</button>}
           {(search||personFilter||daysFilter!=='all'||onlyNoTask)&&<button onClick={()=>{setSearch('');setPersonFilter('');setDaysFilter('all');setOnlyNoTask(false);}}
             style={{...inp,padding:'6px 12px',fontSize:12.5,background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,cursor:'pointer',fontWeight:500,marginRight:'auto'}}>נקה ×</button>}
@@ -7417,7 +7429,69 @@ async function flushVisitQueue(){
   return sent;
 }
 
-function VisitFormView({managed,user,isMobile,offline}){
+// ── מסמכי התיק בחלון צף (מתוך דף הביקור) — גלישה בתיקיית ה-Drive של התיק וצפייה בקובץ בלי לעזוב את הדף ──
+function CaseDocsPanel({folderId,title,onClose,isMobile}){
+  const [stack,setStack]=React.useState([{id:folderId,name:'תיקיית התיק'}]);
+  const [items,setItems]=React.useState(null);     // null = טוען
+  const [err,setErr]=React.useState('');
+  const [view,setView]=React.useState(null);       // קובץ פתוח לצפייה
+  const cur=stack[stack.length-1];
+  React.useEffect(()=>{
+    let alive=true;setItems(null);setErr('');
+    (async()=>{
+      try{
+        const qs=new URLSearchParams({q:`'${cur.id}' in parents and trashed=false`,corpora:'allDrives',supportsAllDrives:'true',includeItemsFromAllDrives:'true',fields:'files(id,name,mimeType,modifiedTime,webViewLink)',pageSize:'200',orderBy:'folder,name'});
+        const r=await fetch('https://www.googleapis.com/drive/v3/files?'+qs,{headers:{Authorization:`Bearer ${api.token}`}});
+        if(!r.ok)throw await googleApiError(r,'Google Drive');
+        const j=await r.json();
+        if(alive)setItems(j.files||[]);
+      }catch(e){if(alive){setItems([]);setErr('טעינת המסמכים נכשלה: '+(e.message||e));}}
+    })();
+    return ()=>{alive=false;};
+  },[cur.id]);
+  const FOLDER='application/vnd.google-apps.folder';
+  const ico=m=>m===FOLDER?'📁':/pdf/.test(m)?'📄':/image\//.test(m)?'🖼️':/video\//.test(m)?'🎬':/sheet|excel/.test(m)?'📊':/word|document/.test(m)?'📝':'📎';
+  const btn={background:'transparent',border:'1px solid #ddd0bb',borderRadius:9,padding:'7px 13px',fontSize:13.5,cursor:'pointer',fontFamily:'inherit',color:'#5a4e44',fontWeight:600};
+  return <div style={{position:'fixed',inset:0,zIndex:1500,background:'rgba(20,17,13,0.55)',display:'flex',alignItems:'stretch',justifyContent:'center'}} onClick={onClose}>
+    <div onClick={e=>e.stopPropagation()} style={{background:'#fff',width:'100%',maxWidth:820,margin:isMobile?0:'24px 16px',borderRadius:isMobile?0:14,display:'flex',flexDirection:'column',overflow:'hidden',direction:'rtl'}}>
+      <div style={{padding:'12px 16px',borderBottom:'1px solid #e9e0cd',display:'flex',alignItems:'center',gap:10}}>
+        <div style={{flex:1,minWidth:0}}>
+          <div style={{fontSize:16,fontWeight:700,color:INK,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{view?view.name:'מסמכי התיק'}</div>
+          <div style={{fontSize:12,color:'#9a8e84',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{view?'צפייה בקובץ':(title||'')+(stack.length>1?' › '+stack.slice(1).map(x=>x.name).join(' › '):'')}</div>
+        </div>
+        {view&&view.webViewLink&&<a href={view.webViewLink} target="_blank" rel="noopener noreferrer" style={{...btn,textDecoration:'none'}}>פתח ב-Drive</a>}
+        {view?<button onClick={()=>setView(null)} style={btn}>→ לרשימה</button>
+          :stack.length>1&&<button onClick={()=>setStack(st=>st.slice(0,-1))} style={btn}>→ חזרה</button>}
+        <button onClick={onClose} style={{...btn,background:INK,color:'#fff',borderColor:INK}}>חזרה לדף הביקור</button>
+      </div>
+      {view
+        ? <iframe title={view.name} src={`https://drive.google.com/file/d/${view.id}/preview`} style={{flex:1,width:'100%',border:'none',background:'#f5f3ef'}} allow="autoplay"/>
+        : <div style={{flex:1,overflowY:'auto'}}>
+            {items===null&&<div style={{padding:30,textAlign:'center',color:'#9a8e84',fontSize:14}}>טוען…</div>}
+            {err&&<div style={{padding:16,color:'#dc2626',fontSize:13.5,fontWeight:600}}>{err}</div>}
+            {items&&!items.length&&!err&&<div style={{padding:30,textAlign:'center',color:'#9a8e84',fontSize:14}}>התיקייה ריקה</div>}
+            {(items||[]).map(it=>(
+              <div key={it.id} onClick={()=>it.mimeType===FOLDER?setStack(st=>[...st,{id:it.id,name:it.name}]):setView(it)}
+                style={{display:'flex',alignItems:'center',gap:12,padding:'13px 16px',borderBottom:'1px solid #f3eee4',cursor:'pointer'}}>
+                <span style={{fontSize:20,flexShrink:0}}>{ico(it.mimeType||'')}</span>
+                <span style={{flex:1,minWidth:0,fontSize:14.5,color:INK,fontWeight:it.mimeType===FOLDER?700:400,wordBreak:'break-word'}}>{it.name}</span>
+                <span style={{fontSize:16,color:'#b8ab98',flexShrink:0}}>‹</span>
+              </div>
+            ))}
+          </div>}
+    </div>
+  </div>;
+}
+function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
+  const [docsOpen,setDocsOpen]=React.useState(false);   // חלון "מסמכי התיק"
+  const [postCase,setPostCase]=React.useState('');      // תיק שהביקור בו נשמר זה עתה — מוצעת העברה לבדיקה לאחר ביקור
+  const [postSt,setPostSt]=React.useState(null);        // null | 'busy' | {ok} | {err}
+  const doPostVisit=async()=>{
+    if(!postCase||!onPostVisit||postSt==='busy')return;
+    setPostSt('busy');
+    try{const r=await onPostVisit(postCase);setPostSt({ok:'התיק עבר ל"בבדיקה לאחר ביקור" · משימה נפתחה לפייגי'+(r&&r.done?' · '+r.done+' משימות שלך סומנו כבוצעו':'')});}
+    catch(e){setPostSt({err:'ההעברה נכשלה: '+(e.message||e)});}
+  };
   const me=USER_BY_EMAIL[(user?.email||'').toLowerCase()]||'';
   const p2=n=>String(n).padStart(2,'0');
   const today=()=>{const d=new Date();return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
@@ -7878,6 +7952,7 @@ function VisitFormView({managed,user,isMobile,offline}){
         setMsg(queued
           ?'נשמר במכשיר — יסונכרן אוטומטית כשיחזור האינטרנט'
           :((editRow?'הביקור עודכן ✓':'הביקור נשמר ✓')+' · הדוח מופק ונשמר לתיקיית "ביקור בנכס"'));
+        if(!editRow&&onPostVisit&&String(f.caseNum||'').trim()){setPostCase(String(f.caseNum).trim());setPostSt(null);}
         clearDraft();setF(blankForm());setEditRow(null);setEditOldDate('');
         window.scrollTo({top:0,behavior:'smooth'});
         setTimeout(()=>setMsg(''),4500);
@@ -7891,6 +7966,30 @@ function VisitFormView({managed,user,isMobile,offline}){
     <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
       <PageHero isMobile={isMobile} flat title="ביקור בנכס" subtitle="מילוי דף ביקור ושמירתו לגיליון הביקורים"/>
       <div style={{maxWidth:760,margin:'0 auto'}}>
+      {(()=>{   // כפתור צף "מסמכי התיק" — כשנבחר תיק שיש לו תיקיית Drive, ורק במצב מקוון
+        const fid=(String((matchedCase&&matchedCase.driveFolderLink)||'').match(/\/folders\/([-\w]+)/)||[])[1];
+        if(!fid||offline||!api.token||camOpen)return null;
+        return <>
+          <button onClick={()=>setDocsOpen(true)} title="מסמכי התיק מה-Drive — בלי לעזוב את דף הביקור"
+            style={{position:'fixed',bottom:isMobile?84:24,left:14,zIndex:450,background:INK,color:GOLD_PALE,border:`1px solid ${GOLD2}`,borderRadius:26,padding:'11px 18px',fontSize:14,fontWeight:700,fontFamily:'inherit',cursor:'pointer',boxShadow:'0 4px 16px rgba(0,0,0,0.28)',display:'flex',alignItems:'center',gap:7}}>
+            <Icon name="folder" size={15} color={GOLD}/>מסמכי התיק</button>
+          {docsOpen&&<CaseDocsPanel folderId={fid} title={matchedCase.folder||('תיק '+f.caseNum)} isMobile={isMobile} onClose={()=>setDocsOpen(false)}/>}
+        </>;
+      })()}
+      {postCase&&<div style={{background:'#fff',border:`1.5px solid ${GOLD2}`,borderRadius:12,padding:'14px 16px',marginBottom:14,boxShadow:'0 2px 10px rgba(0,0,0,0.06)'}}>
+        <div style={{fontSize:14.5,fontWeight:700,color:INK,marginBottom:4}}>הביקור בתיק {postCase} נשמר</div>
+        {postSt&&postSt.ok
+          ? <div style={{fontSize:13.5,color:'#15803d',fontWeight:600}}>✓ {postSt.ok}</div>
+          : <>
+            <div style={{fontSize:12.5,color:'#7a6a58',marginBottom:10,lineHeight:1.5}}>לחיצה אחת: סטטוס "בבדיקה לאחר ביקור", תאריך לביצוע היום, משימת הביקור שלך מסומנת כבוצעה, ונפתחת לפייגי משימה "לבדיקה לאחר ביקור".</div>
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+              <button onClick={doPostVisit} disabled={postSt==='busy'} style={{background:GOLD,color:'#1a0e00',border:'none',borderRadius:10,padding:'10px 18px',fontSize:14.5,fontWeight:700,cursor:postSt==='busy'?'default':'pointer',fontFamily:'inherit',opacity:postSt==='busy'?0.6:1}}>{postSt==='busy'?'מעביר…':'העבר לבדיקה לאחר ביקור'}</button>
+              <button onClick={()=>{setPostCase('');setPostSt(null);}} style={{background:'transparent',color:'#7a6a58',border:'1px solid #ddd0bb',borderRadius:10,padding:'9px 14px',fontSize:13.5,cursor:'pointer',fontFamily:'inherit'}}>לא עכשיו</button>
+            </div>
+            {postSt&&postSt.err&&<div style={{fontSize:13,color:'#dc2626',marginTop:8,fontWeight:600}}>{postSt.err}</div>}
+          </>}
+        {postSt&&postSt.ok&&<button onClick={()=>{setPostCase('');setPostSt(null);}} style={{marginTop:8,background:'transparent',color:'#7a6a58',border:'none',fontSize:12.5,cursor:'pointer',fontFamily:'inherit',textDecoration:'underline',padding:0}}>סגור</button>}
+      </div>}
       {camMsg&&<div style={{position:'fixed',top:isMobile?70:84,left:14,zIndex:460,background:'#1a1510',color:'#fff',padding:'8px 12px',borderRadius:9,fontSize:12,maxWidth:230,boxShadow:'0 4px 14px rgba(0,0,0,0.25)'}}>{camMsg}</div>}
       {camOpen&&<div style={{position:'fixed',inset:0,zIndex:2000,background:'#000',display:'flex',flexDirection:'column'}}>
         <video ref={videoRef} autoPlay playsInline muted style={{flex:1,width:'100%',height:'100%',objectFit:'cover',background:'#000'}}/>
@@ -8281,6 +8380,34 @@ function App(){
     await saveWorkToManaged(upd);
     updateProject(p._row,{...upd});
   },[projects,closedTasks,updateProject]);
+  // סיום ביקור בלחיצה אחת: סטטוס "בבדיקה לאחר ביקור", תאריך לביצוע = היום,
+  // משימות הביקור של המשתמש מסומנות כבוצעו, ונפתחת לפייגי משימה "לבדיקה לאחר ביקור".
+  const sendToPostVisit=useCallback(async(caseNum)=>{
+    const num=String(caseNum||'').trim();
+    const p=projects.find(x=>projCaseNum(x)===num);
+    if(!p)throw new Error('תיק '+num+' לא נמצא ברשימת הפרויקטים הפעילים');
+    const myField={'יוסי':'yossi','מיכאל':'michael','פייגי':'feigi'}[_currentUserName];
+    const d=new Date(),p2=n=>String(n).padStart(2,'0');
+    let upd={...p,status:'בבדיקה לאחר ביקור',dueDate:`${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`};
+    let done=0;
+    if(myField){
+      splitTasks(p[myField]).filter(t=>/ביקור|לבקר|מבקר/.test(t.text)).forEach(t=>{
+        const {newField,historyEntry}=computeCompletion(upd,myField,t.line,_currentUserName);
+        upd={...upd,[myField]:newField,taskHistory:appendHistory(upd.taskHistory,historyEntry)};done++;
+      });
+    }
+    const NEW='לבדיקה לאחר ביקור';
+    if(!splitTasks(upd.feigi).some(t=>t.text.trim()===NEW)){
+      const st=stampTask(NEW,_currentUserName);
+      upd.feigi=String(upd.feigi||'').trim()?String(upd.feigi).trim()+'\n'+st:st;
+    }
+    dropPriorityOnStatusChange(p,upd);
+    await saveWorkToManaged(upd);
+    updateProject(p._row,{...upd});
+    sendTaskEmails(p,upd,user?.email).catch(()=>{});
+    if(upd.status!==p.status)syncStatusToManaged(managed,upd.name,upd.status,updateCase).catch(()=>{});
+    return {done,name:p.name};
+  },[projects,managed,user,updateProject,updateCase]);
   // מחיקת תיק — מוחקת שורה מ"ניהול תיקים" ומזיזה _row בשתי הרשימות (מרשם+עבודה יחד)
   const deleteCase=useCallback((rowNum)=>{const sh=arr=>arr.filter(x=>x._row!==rowNum).map(x=>x._row>rowNum?{...x,_row:x._row-1}:x);setManaged(sh);setProjects(sh);},[]);
   const handleUpdateFolderLinks=useCallback(async(basePath)=>{
@@ -8379,7 +8506,7 @@ function App(){
         {view==='clients'&&<ClientView projects={projects} managed={managed} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
         {view==='managed'&&<ManagedView cases={managed} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject}/>}
         {view==='tasks'&&<TasksView projects={projects} closedTasks={closedTasks} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
-        {view==='visit'&&<VisitFormView managed={managed} user={user} isMobile={isMobile}/>}
+        {view==='visit'&&<VisitFormView managed={managed} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
         {view==='reports'&&<ReportsView managed={managed} projects={projects}/>}
         {view==='settings'&&<SettingsView settings={settings} onSetting={onSetting} user={user} managed={managed} onUpdateFolderLinks={handleUpdateFolderLinks}/>}
       </div>
