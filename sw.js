@@ -3,7 +3,7 @@
 //  אסטרטגיה: Cache-First לקבצים סטטיים, Network-First לשאר
 // ═══════════════════════════════════════════════════════════
 
-const CACHE_NAME = 'rr-v170';
+const CACHE_NAME = 'rr-v171';
 
 // קבצים שיישמרו בcache בעת ההתקנה
 const STATIC_ASSETS = [
