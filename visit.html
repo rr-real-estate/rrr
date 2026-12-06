@@ -115,7 +115,7 @@ function parseDivision(o){
 function formFromRow(r){
   const sp=x=>String(x||'').split(', ').filter(Boolean);
   const _lv=parseDivision(r[14]||''),_fm=decodeLevelTexts(r[15]||''),_xm=decodeLevelTexts(r[44]||'');
-  return {appraiserName:r[3]||'',gushVerify:(r[4]||'')==='בוצע',visitDate:r[5]||'',
+  return {appraiserName:splitAppraiser(r[3]).name,appraiserRole:splitAppraiser(r[3]).role,gushVerify:(r[4]||'')==='בוצע',visitDate:r[5]||'',
     elevator:r[6]||'',floor:r[7]||'',numFloors:r[8]||'',aptNum:r[9]||'',presenter:r[10]||'',presenterId:r[11]||'',
     presenterRelation:r[12]||'',residents:r[13]||'',divisionLevels:_lv.map((l,i)=>({...l,free:_fm[i]||'',finish:_xm[i]||''})),
     numRooms:r[17]||'',floorType:sp(r[18]),floorSize:sp(r[19]),kitchenCabinets:r[20]||'',sanitary:r[21]||'',ceramicWalls:r[22]||'',
@@ -357,11 +357,19 @@ function clearDraft(t){try{localStorage.removeItem(draftKey(t));}catch(_){}}
 const DIVISION_OPTS=['סלון','מטבח','חדר','2 חדרים','3 חדרים','4 חדרים','חצי חדר','ממ"ד','חדר שינה הכולל יחידת הורים ובה שירותים ואמבטיה','חדר שינה הכולל יחידת הורים ובה שירותים ומקלחון','חדר רחצה הכולל שירותים ואמבטיה','חדר רחצה הכולל שירותים ומקלחון','חדר שירותים','2 חדרי שירותים','מרפסת שירות','מרפסת','חצר','מחסן'];
 const RESIDENT_FIXED=['שוכרים','ריק - לא מאוכלס'];
 
+const APPRAISER_ROLES=['שמאי מקרקעין','בוגר התמחות','מתמחה'];
+// עמודה D בגיליון "ביקורים": "שם - מעמד". פירוק חזרה לשם ולמעמד (לקישור עריכה)
+function splitAppraiser(v){
+  const t=String(v||'').trim();
+  for(const r of APPRAISER_ROLES){const suf=' - '+r;if(t.endsWith(suf))return {name:t.slice(0,-suf.length).trim(),role:r};}
+  return {name:t,role:''};
+}
 // שדות זהים לדף הביקור הפנימי — פרט למספר תיק (מגיע מהטוקן) ולשמאי (שם חופשי)
 const VISIT_FIELDS=[
   {sec:'זיהוי'},
   {k:'appraiserName',l:'שם השמאי המבקר',t:'text',req:true},
-  {k:'gushVerify',l:'בוצע צילום מסך ממפות ישראל (שכבות גוש/חלקה) ואומת שהנכס בחלקה הנכונה',t:'check'},
+  {k:'appraiserRole',l:'מעמד השמאי המבקר',t:'enum',o:APPRAISER_ROLES,noOther:true,req:true},
+  {k:'gushVerify',l:'צילום מסך ממפות ישראל (שכבות גוש/חלקה) — אומת שהנכס בחלקה הנכונה',t:'check'},
   {k:'visitDate',l:'תאריך ביקור',t:'date'},
   {sec:'תיאור הבניין והסביבה'},
   {k:'buildingType',l:'סוג הבניין',t:'enum',o:['בנייה רוויה','צמוד קרקע','קרקע']},
@@ -466,6 +474,20 @@ function App(){
     }
   };
   const removePhoto=i=>setPhotos(ps=>ps.filter((_,j)=>j!==i));
+  // צילום המסך ממפות ישראל (שכבות גוש/חלקה) — חובה לצרף את התמונה עצמה במקום סימון "בוצע"
+  const [gushShot,setGushShot]=useState(null);
+  const onPickGush=async(e)=>{
+    const file=(e.target.files||[])[0]; e.target.value=''; setErr('');
+    if(!file)return;
+    const d=new Date();
+    let name=`מפות ישראל - צילום מסך גוש חלקה ${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} ${p2(d.getHours())}.${p2(d.getMinutes())}.${p2(d.getSeconds())}.jpg`,blob=file,url='';
+    const b=await compressImage(file,2560,0.9);
+    if(b){blob=b;url=URL.createObjectURL(b);}
+    else name=name.replace(/\.jpg$/,(String(file.name||'').match(/\.[A-Za-z0-9]{2,5}$/)||['.jpg'])[0].toLowerCase());
+    setGushShot({name,blob,isVideo:false,url,orig:file.name,osize:file.size});
+    setF(s=>({...s,gushVerify:true}));
+  };
+  const removeGush=()=>{setGushShot(null);setF(s=>({...s,gushVerify:false}));};
 
   useEffect(()=>{
     if(!token){setStatus('invalid');setReason('חסר טוקן בקישור');return;}
@@ -478,6 +500,7 @@ function App(){
           if(j.existing&&j.existing.length){setF(formFromRow(j.existing));setIsEdit(true);} // קישור עריכה — מילוי הביקור הקיים
           const d=loadDraft(token); // טיוטה שנשמרה בטלפון — גוברת (זה המילוי האחרון של השמאי)
           if(d&&d.f&&typeof d.f==='object'){setF(s=>({...s,...d.f}));setDraftNote(true);}
+          if(j.photos&&!(j.existing&&j.existing.length))setF(s=>({...s,gushVerify:false}));   // צילום המסך לא נשמר בטיוטה — לצרף מחדש
           draftReady.current=true;
           setStatus('ready');
         }
@@ -505,6 +528,21 @@ function App(){
     else if(fl.t==='num') inp=<input type="number" inputMode="decimal" value={v||''} onChange={e=>set(fl.k,e.target.value)} style={iS}/>;
     else if(fl.t==='long') inp=<textarea value={v||''} onChange={e=>set(fl.k,e.target.value)} rows={2} style={{...iS,resize:'vertical',lineHeight:1.5}}/>;
     else if(fl.t==='date') inp=<input type="date" value={toISO(v||'')} onChange={e=>set(fl.k,fromISO(e.target.value))} style={{...iS,cursor:'pointer'}}/>;
+    else if(fl.k==='gushVerify'&&info&&info.photos) inp=<div>
+        <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
+          <label style={{display:'inline-block',border:`1.5px dashed ${gushShot?'#16a34a':GOLD}`,background:gushShot?'#f0fdf4':'#fff',color:gushShot?'#15803d':GOLD3,borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontWeight:600}}>
+            {gushShot?'✓ צורף — החלף תמונה':'📎 צרף את צילום המסך'}
+            <input type="file" accept="image/*" onChange={onPickGush} style={{display:'none'}}/>
+          </label>
+          <GovmapHereButton/>
+        </div>
+        {gushShot&&<div style={{position:'relative',width:120,height:120,borderRadius:8,overflow:'hidden',border:'1px solid #e0d8cc',background:'#f0ede8',marginTop:10}}>
+          {gushShot.url?<img src={gushShot.url} alt="" style={{width:'100%',height:'100%',objectFit:'cover'}}/>:<div style={{padding:8,fontSize:11,color:'#7a6a58'}}>{gushShot.name}</div>}
+          <button type="button" onClick={removeGush} style={{position:'absolute',top:2,right:2,background:'rgba(0,0,0,0.6)',color:'#fff',border:'none',borderRadius:'50%',width:22,height:22,cursor:'pointer',fontSize:13,lineHeight:1,padding:0}}>×</button>
+        </div>}
+        {!gushShot&&v===true&&isEdit&&<div style={{fontSize:12.5,color:'#15803d',marginTop:6}}>✓ סומן כבוצע בביקור המקורי. אפשר לצרף צילום מסך חדש.</div>}
+        {!gushShot&&!(v===true&&isEdit)&&<div style={{fontSize:12.5,color:'#9a8e84',marginTop:6}}>חובה לצרף את התמונה עצמה — צילום מסך ממפות ישראל שבו רואים את גבולות החלקה ואת מיקום הנכס.</div>}
+      </div>;
     else if(fl.t==='check') inp=<div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}><button type="button" onClick={()=>set(fl.k,!v)} style={{border:`1.5px solid ${v?'#16a34a':'#ddd0bb'}`,background:v?'#f0fdf4':'#fff',color:v?'#15803d':'#6b5e50',borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:8}}>{v?'✓ בוצע':'סמן כבוצע'}</button>{fl.k==='gushVerify'&&<GovmapHereButton/>}</div>;
     else if(fl.t==='enum'){
       const canOther=!fl.noOther;
@@ -592,7 +630,7 @@ function App(){
     const pVal=encodeLevelTexts(f.divisionLevels,'free');
     const finishVal=encodeLevelTexts(f.divisionLevels,'finish');
     const qVal=buildDivisionQ(f.divisionLevels);
-    const row=[ts,(info&&info.caseNum)||'','אחר',f.appraiserName||'',f.gushVerify?'בוצע':'',f.visitDate||'',
+    const row=[ts,(info&&info.caseNum)||'','אחר',[String(f.appraiserName||'').trim(),f.appraiserRole||''].filter(Boolean).join(' - '),f.gushVerify?'בוצע':'',f.visitDate||'',
       f.elevator||'',f.floor||'',f.numFloors||'',f.aptNum||'',f.presenter||'',f.presenterId||'',
       f.presenterRelation||'',residentsOut,oVal,pVal,qVal,
       f.numRooms||'',jm('floorType'),jm('floorSize'),f.kitchenCabinets||'',f.sanitary||'',f.ceramicWalls||'',
@@ -640,9 +678,10 @@ function App(){
     if(!(j&&j.ok)){setStatus('ready');setErr((j&&j.reason)||'ההגשה נכשלה. ייתכן שהקישור פג או שכבר נשלח ביקור.');return;}
     clearDraft(token);
     // 2) העלאת הקבצים (ההעלאה לא תלויה בניצול הקישור — רק בתוקף שלו)
-    if(photos.length){
+    const allFiles=gushShot?[gushShot,...photos]:photos;
+    if(allFiles.length){
       setStatus('uploading');
-      const failed=await uploadFiles(photos);
+      const failed=await uploadFiles(allFiles);
       setFailedFiles(failed);
     }
     setStatus('done');
