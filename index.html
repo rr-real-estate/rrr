@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v171'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v172'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -197,20 +197,50 @@ const TASK_FIELDS=[
 let _currentUserName='';
 
 // פירוק חותמת מהערה — פורמט: "טקסט (DD/MM/YYYY | שם)" או "טקסט (DD/MM)"
-function parseNoteStamp(notes){
+function parseNoteStampOne(notes){
   const m=(notes||'').match(/^([\s\S]*?)\s*\((\d{1,2}\/\d{1,2}(?:\/\d{4})?)\s*(?:\|\s*([^)]*?))?\)\s*$/);
   if(m)return{text:m[1].trim(),date:m[2].trim(),user:(m[3]||'').trim()};
   return{text:(notes||'').trim(),date:'',user:''};
 }
 
+// הערות נפרדות — כמה הערות באותו שדה, כל אחת עם חותמת משלה, שורה אחרי שורה:
+// "טקסט א (DD/MM/YYYY | שם)\nטקסט ב (DD/MM/YYYY | שם)". הערה ישנה בודדת נקראת כהערה אחת.
+function parseNoteEntries(notes){
+  const s=String(notes||'').trim();
+  if(!s)return[];
+  const out=[];
+  const re=/\s*\((\d{1,2}\/\d{1,2}\/\d{4})\s*(?:\|\s*([^)\n]*?))?\)[ \t]*(?:\n+|$)/g;
+  let last=0,m;
+  while((m=re.exec(s))){
+    const t=s.slice(last,m.index).trim();
+    if(t)out.push({text:t,date:m[1],user:(m[2]||'').trim()});
+    last=re.lastIndex;
+  }
+  const rest=s.slice(last).trim();
+  if(rest){const o=parseNoteStampOne(rest);if(o.text)out.push(o);}
+  return out;
+}
+function serializeNoteEntries(entries){
+  return (entries||[]).filter(e=>e&&e.text&&e.text.trim())
+    .map(e=>e.text.trim()+(e.date?' ('+e.date+(e.user?' | '+e.user:'')+')':'')).join('\n');
+}
+function noteTodayStr(){
+  const d=new Date();
+  return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
+}
+
+// תאימות: טקסט כל ההערות בלי חותמות + התאריך/שם של ההערה האחרונה
+function parseNoteStamp(notes){
+  const es=parseNoteEntries(notes);
+  if(!es.length)return{text:'',date:'',user:''};
+  const l=es[es.length-1];
+  return{text:es.map(e=>e.text).join('\n'),date:l.date,user:l.user};
+}
+
 // יצירת הערה עם חותמת תאריך ושם
 function stampNote(text,userName){
   if(!text||!text.trim())return'';
-  const d=new Date();
-  const dd=String(d.getDate()).padStart(2,'0');
-  const mm=String(d.getMonth()+1).padStart(2,'0');
-  const yy=d.getFullYear();
-  const stamp=dd+'/'+mm+'/'+yy+(userName?' | '+userName:'');
+  const stamp=noteTodayStr()+(userName?' | '+userName:'');
   return text.trim()+' ('+stamp+')';
 }
 
@@ -1611,33 +1641,59 @@ function RichEditor({value,onChange,onFocus,onBlur,style,placeholder,autoFocus})
 }
 
 // ═══════════════ NOTES WIDGET ═══════════════════════════════════
-function NotesWidget({value,onChange,onBlur,style}){
-  const {text,date,user}=parseNoteStamp(value);
-  const diff=noteDaysDiff(date);
+// הערה בודדת ברשימה — נחתמת מחדש (שם + תאריך) רק אם הטקסט שלה באמת השתנה; ריקון = מחיקה
+function NoteEntryEditor({entry,isLast,onCommit,style}){
+  const diff=isLast?noteDaysDiff(entry.date):null;
   const overdue=diff!==null&&diff>7;
-  const [localText,setLocalText]=React.useState(text);
+  const [localText,setLocalState]=React.useState(entry.text);
+  const localRef=React.useRef(entry.text);
+  const setLocalText=v=>{localRef.current=v;setLocalState(v);};
   const [focused,setFocused]=React.useState(false);
-  React.useEffect(()=>{if(!focused)setLocalText(text);},[text,focused]);
+  React.useEffect(()=>{if(!focused)setLocalText(entry.text);},[entry.text,focused]);
   const handleBlur=()=>{
     setFocused(false);
-    onChange(localText.trim()?stampNote(localText,_currentUserName):'');
-    if(onBlur)onBlur();
+    const nt=localRef.current.trim();
+    if(nt!==entry.text)onCommit(nt?{text:nt,date:noteTodayStr(),user:_currentUserName||''}:null);
   };
   return(
-    <div>
+    <div style={{marginBottom:8}}>
       <RichEditor value={localText}
         onChange={v=>setLocalText(v)}
         onFocus={()=>setFocused(true)}
         onBlur={handleBlur}
         style={{...style,borderColor:overdue?'#dc2626':undefined}}/>
-      {date&&(
+      {entry.date&&(
         <div style={{display:'flex',gap:8,alignItems:'center',marginTop:4,fontSize:11,
           color:overdue?'#dc2626':'#9a8e84',fontWeight:overdue?700:400}}>
-          <span>{date}</span>
-          {user&&<span style={{color:overdue?'#dc2626':'#7a6a58'}}>· {user}</span>}
+          <span>{entry.date}</span>
+          {entry.user&&<span style={{color:overdue?'#dc2626':'#7a6a58'}}>· {entry.user}</span>}
           {overdue&&<span style={{background:'#fee2e2',color:'#dc2626',padding:'1px 7px',borderRadius:10,fontWeight:700}}>⚠️ {diff} ימים</span>}
         </div>
       )}
+    </div>
+  );
+}
+// הערות נפרדות — כל הערה עם השם והתאריך של מי שכתב אותה + תיבה להוספת הערה חדשה
+function NotesWidget({value,onChange,onBlur,style}){
+  const entries=parseNoteEntries(value);
+  const [draft,setDraftState]=React.useState('');
+  const draftRef=React.useRef('');
+  const setDraft=v=>{draftRef.current=v;setDraftState(v);};
+  const commit=(es)=>{onChange(serializeNoteEntries(es));if(onBlur)onBlur();};
+  const addDraft=()=>{
+    const t=draftRef.current.trim();
+    if(!t)return;
+    setDraft('');
+    commit([...entries,{text:t,date:noteTodayStr(),user:_currentUserName||''}]);
+  };
+  return(
+    <div>
+      {entries.map((e,i)=>(
+        <NoteEntryEditor key={i} entry={e} isLast={i===entries.length-1} style={style}
+          onCommit={ne=>commit(ne?entries.map((x,j)=>j===i?ne:x):entries.filter((_,j)=>j!==i))}/>
+      ))}
+      <RichEditor value={draft} onChange={v=>setDraft(v)} onBlur={addDraft}
+        placeholder={entries.length?'הוסף הערה…':'כתוב הערה…'} style={style}/>
     </div>
   );
 }
