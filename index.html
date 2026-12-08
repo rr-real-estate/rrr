@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v172'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v173'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -366,7 +366,7 @@ function openPdfs(winPath){
 // סקריפט ייצוא PDF דרך Word (UTF-8 עם BOM, base64). המקור הקריא: 06_desktop_tools/exportpdf.ps1 — לעדכן כאן אחרי כל שינוי שם.
 const EXPORTPDF_PS1_B64='77u/IyDXmdeZ16bXldeQINep15XXnteUINecLVBERiDXk9eo15ogV29yZCDXotem157XlSDigJQg15bXlNeUINec15nXmdem15XXkCDXmdeT16DXmSAo16nXnteZ16jXlCDXkdep150g4oaQIFBERikKIyDXnteV16TXotecINee15TXkNeq16gg15PXqNeaIGV4cG9ydHBkZjovLy8816DXqteZ15Eg16rXmden15nXmdeqINeU16rXmdenPnw8157Xodek16gg16rXmdenPiAgKNeU15vXqteV15HXqiDXnteS15nXoteUINeR157Xqdeq16DXlCBFWFBPUlRQREZfVVJMKQokRXJyb3JBY3Rpb25QcmVmZXJlbmNlID0gJ1N0b3AnCiRzaGVsbCA9IE5ldy1PYmplY3QgLUNvbU9iamVjdCBXU2NyaXB0LlNoZWxsCmZ1bmN0aW9uIFNheShbc3RyaW5nXSRtc2csIFtpbnRdJGljb24pIHsgW3ZvaWRdJHNoZWxsLlBvcHVwKCRtc2csIDEwLCAn16jXldeR15nXoNep15jXmdeZ158g16jXldeW16DXmNecIOKAlCDXmdeZ16bXldeQIFBERicsICRpY29uKSB9Cgokd29yZCA9ICRudWxsOyAkZG9jID0gJG51bGw7ICRvd25Xb3JkID0gJGZhbHNlOyAkb3duRG9jID0gJGZhbHNlOyAkcHJldlNlYyA9ICRudWxsCnRyeSB7CiAgJHJhdyA9IFtVcmldOjpVbmVzY2FwZURhdGFTdHJpbmcoW3N0cmluZ10kZW52OkVYUE9SVFBERl9VUkwpIC1yZXBsYWNlICdeZXhwb3J0cGRmOi8qJywgJycKICAkcGFydHMgPSAkcmF3LlNwbGl0KCd8JykKICAkZGlyID0gJHBhcnRzWzBdLlJlcGxhY2UoJy8nLCAnXCcpOyAkdGlrID0gKCRwYXJ0c1sxXSArICcnKS5UcmltKCkKICBpZiAoJHRpayAtbm90bWF0Y2ggJ141XGR7NH0kJykgeyB0aHJvdyAi157Xodek16gg16rXmdenINec15Ag16rXp9eZ1586ICR0aWsiIH0KICAjINeU16DXqteZ15Eg15TXnteT15XXmdenINec15Ag16fXmdeZ150gKNep150g15TXqteZ16fXmdeZ15Qg16nXldeg15Qg157XoteYIC8g15TXqteZ16fXmdeZ15Qg15HXqteZ16fXmdeZ16og16HXmNeY15XXoSDXkNeX16jXqik/INee15DXqteo15nXnSDXnNek15kg157Xodek16gg15TXqteZ16cKICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkZGlyIC1QYXRoVHlwZSBDb250YWluZXIpKSB7CiAgICAkc3RhdHVzRGlyID0gU3BsaXQtUGF0aCAkZGlyLlRyaW1FbmQoJ1wnKSAtUGFyZW50CiAgICAkZGlycyA9IEAoJHN0YXR1c0Rpcik7ICRyb290ID0gU3BsaXQtUGF0aCAkc3RhdHVzRGlyIC1QYXJlbnQKICAgIGlmICgkcm9vdCkgeyBmb3JlYWNoICgkbiBpbiBAKCfXpNeo15XXmden15jXmdedINeR15HXmdem15XXoicsICfXpNeo15XXmden15jXmdedINep15TXldep15zXnteVJywgJ9eR15XXmNecJykpIHsgJGRpcnMgKz0gKEpvaW4tUGF0aCAkcm9vdCAkbikgfSB9CiAgICAkZm91bmQgPSBAKCkKICAgIGZvcmVhY2ggKCRkIGluICgkZGlycyB8IFNlbGVjdC1PYmplY3QgLVVuaXF1ZSkpIHsKICAgICAgaWYgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGQgLVBhdGhUeXBlIENvbnRhaW5lcikgewogICAgICAgIGZvcmVhY2ggKCRjIGluIFtJTy5EaXJlY3RvcnldOjpHZXREaXJlY3RvcmllcygkZCwgIiokdGlrKiIpKSB7IGlmICgoU3BsaXQtUGF0aCAkYyAtTGVhZikgLW1hdGNoICIoPzwhXGQpJHRpayg/IVxkKSIpIHsgJGZvdW5kICs9ICRjIH0gfQogICAgICB9CiAgICB9CiAgICAkZm91bmQgPSBAKCRmb3VuZCB8IFNlbGVjdC1PYmplY3QgLVVuaXF1ZSkKICAgIGlmICgkZm91bmQuQ291bnQgLWVxIDApIHsgdGhyb3cgItec15Ag16DXntem15DXlCDXkdee15fXqdeRINeq15nXp9eZ15nXlCDXnNeq15nXpyAkdGlrIiB9CiAgICBpZiAoJGZvdW5kLkNvdW50IC1ndCAxKSB7IHRocm93ICgi16DXntem15DXlCDXmdeV16rXqCDXnteq15nXp9eZ15nXlCDXkNeX16og15zXqteZ16cgJHRpayDigJQg15nXqSDXnNeU16nXkNeZ16gg16jXpyDXkNeX16o6YG4iICsgKCRmb3VuZCAtam9pbiAiYG4iKSkgfQogICAgJGRpciA9ICRmb3VuZFswXQogIH0KCiAgIyDXp9eV15HXpSDXlC1Xb3JkINeU16LXk9eb16DXmSDXkdeZ15XXqteoINep16nXnteVINee16rXl9eZ15wg15HXnteh16TXqCDXlNeq15nXpyAo15TXqteZ16fXmdeZ15QgKyDXqNee15Qg15DXl9eqINee16rXl9eqKQogICRzcmMgPSBHZXQtQ2hpbGRJdGVtIC1MaXRlcmFsUGF0aCAkZGlyIC1SZWN1cnNlIC1EZXB0aCAxIC1GaWxlIC1GaWx0ZXIgIiR0aWsqLmRvY3giIC1FcnJvckFjdGlvbiBTaWxlbnRseUNvbnRpbnVlIHwKICAgICAgICAgV2hlcmUtT2JqZWN0IHsgJF8uTmFtZSAtbm90bGlrZSAnfiQqJyB9IHwgU29ydC1PYmplY3QgTGFzdFdyaXRlVGltZSAtRGVzY2VuZGluZyB8IFNlbGVjdC1PYmplY3QgLUZpcnN0IDEKICBpZiAoLW5vdCAkc3JjKSB7IHRocm93ICLXnNeQINeg157XpteQINen15XXkdelIFdvcmQg16nXnCDXlNep15XXnteUICjXqdedINep157XqteX15nXnCDXkS0kdGlrKSDXkdeq15nXp9eZ15nXlDpgbiRkaXIiIH0KICAkcGRmID0gW0lPLlBhdGhdOjpDaGFuZ2VFeHRlbnNpb24oJHNyYy5GdWxsTmFtZSwgJy5wZGYnKQoKICAjIFdvcmQg16TXqteV15cg15vXkdeoPyDXntep16rXntep15nXnSDXkdeVINeV15zXkCDXodeV15LXqNeZ150g15DXldeq15UuINeQ15fXqNeqIOKAlCDXpNeV16rXl9eZ150g157Xldek16Ig16DXodeq16gg15XXodeV15LXqNeZ150g15HXodeV16MuCiAgdHJ5IHsgJHdvcmQgPSBbUnVudGltZS5JbnRlcm9wU2VydmljZXMuTWFyc2hhbF06OkdldEFjdGl2ZU9iamVjdCgnV29yZC5BcHBsaWNhdGlvbicpIH0gY2F0Y2ggeyAkd29yZCA9ICRudWxsIH0KICBpZiAoLW5vdCAkd29yZCkgeyAkd29yZCA9IE5ldy1PYmplY3QgLUNvbU9iamVjdCBXb3JkLkFwcGxpY2F0aW9uOyAkd29yZC5WaXNpYmxlID0gJGZhbHNlOyAkb3duV29yZCA9ICR0cnVlIH0KICAkd29yZC5EaXNwbGF5QWxlcnRzID0gMAogICRwcmV2U2VjID0gJHdvcmQuQXV0b21hdGlvblNlY3VyaXR5CiAgJHdvcmQuQXV0b21hdGlvblNlY3VyaXR5ID0gMyAgICAgICAgICAjIG1zb0F1dG9tYXRpb25TZWN1cml0eUZvcmNlRGlzYWJsZSDigJQg157XkNen16jXlSDXl9eh15XXnQoKICAjINeU157Xodee15og15vXkdeoINek16rXldeXINeQ16bXnCDXlNee16nXqtee16k/INee15nXmdem15DXmdedINee157XoNeVICjXm9ee15Ug15nXmdem15XXkCDXmdeT16DXmSkg15XXnNeQINeh15XXkteo15nXnSDigJQg15DXmdefINeQ15nXkdeV15Mg16LXqNeZ15vXldeqCiAgZm9yZWFjaCAoJGQgaW4gJHdvcmQuRG9jdW1lbnRzKSB7IGlmICgkZC5GdWxsTmFtZSAtaWVxICRzcmMuRnVsbE5hbWUpIHsgJGRvYyA9ICRkOyBicmVhayB9IH0KICBpZiAoLW5vdCAkZG9jKSB7ICRkb2MgPSAkd29yZC5Eb2N1bWVudHMuT3Blbigkc3JjLkZ1bGxOYW1lLCAkZmFsc2UsICR0cnVlLCAkZmFsc2UpOyAkb3duRG9jID0gJHRydWUgfQoKICAjINeo16LXoNeV158g16nXk9eV16og16rXkNeo15nXmiAoREFURSAvIFRJTUUpINeR15vXnCDXl9ec16fXmSDXlNee16HXnteaIOKAlCDXm9ee15Ug16ktV29yZCDXoteV16nXlCDXkdek16rXmdeX15Qg15XXkdeZ15nXpteV15Ag15nXk9eg15kKICBmb3JlYWNoICgkc3RvcnkgaW4gJGRvYy5TdG9yeVJhbmdlcykgewogICAgJHIgPSAkc3RvcnkKICAgIHdoaWxlICgkciAtbmUgJG51bGwpIHsKICAgICAgZm9yZWFjaCAoJGYgaW4gJHIuRmllbGRzKSB7IGlmICgkZi5UeXBlIC1lcSAzMSAtb3IgJGYuVHlwZSAtZXEgMzIpIHsgW3ZvaWRdJGYuVXBkYXRlKCkgfSB9CiAgICAgICRyID0gJHIuTmV4dFN0b3J5UmFuZ2UKICAgIH0KICB9CgogICRkb2MuRXhwb3J0QXNGaXhlZEZvcm1hdCgkcGRmLCAxNykgICAgIyB3ZEV4cG9ydEZvcm1hdFBERgp9CmNhdGNoIHsKICBTYXkgKCLXlNeZ15nXpteV15Ag15wtUERGINeg15vXqdecOmBuIiArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKSAxNgp9CmZpbmFsbHkgewogIHRyeSB7IGlmICgkZG9jIC1hbmQgJG93bkRvYykgeyAkZG9jLkNsb3NlKDApIH0gfSBjYXRjaCB7fQogIHRyeSB7IGlmICgkd29yZCAtYW5kICRwcmV2U2VjIC1uZSAkbnVsbCkgeyAkd29yZC5BdXRvbWF0aW9uU2VjdXJpdHkgPSAkcHJldlNlYyB9IH0gY2F0Y2gge30KICB0cnkgeyBpZiAoJHdvcmQgLWFuZCAkb3duV29yZCkgeyAkd29yZC5RdWl0KCkgfSB9IGNhdGNoIHt9Cn0K';
 // סקריפט פתיחת תיקייה / פתיחת PDF עם איתור לפי מספר תיק (UTF-8 עם BOM, base64). המקור הקריא: 06_desktop_tools/openfolder.ps1 — לעדכן כאן אחרי כל שינוי שם.
-const OPENFOLDER_PS1_B64='77u/IyDXpNeq15nXl9eqINeq15nXp9eZ15nXqiDXqteZ16cgLyDXpNeq15nXl9eqINeb15wg16fXldeR16bXmSDXlC1QREYg16nXkdeUIOKAlCDXnteV16TXotecINee15TXkNeq16gg15PXqNeaIG9wZW5kaXI6Ly8vPNeg16rXmdeRPiDXkNeVIG9wZW5wZGZzOi8vLzzXoNeq15nXkT4KIyAo15TXm9eq15XXkdeqINee15LXmdei15Qg15HXntep16rXoNeUINeU16HXkdeZ15HXlCBSUkZPTERFUl9VUkwpLiDXkNedINeU16DXqteZ15Eg15TXnteT15XXmdenINec15Ag16fXmdeZ150g4oCUINee15DXqteoINeQ16og15TXqteZ16fXmdeZ15Qg15zXpNeZINee16HXpNeoINeU16rXmdenICg1INeh16TXqNeV16opLgokRXJyb3JBY3Rpb25QcmVmZXJlbmNlID0gJ1N0b3AnCiRzaGVsbCA9IE5ldy1PYmplY3QgLUNvbU9iamVjdCBXU2NyaXB0LlNoZWxsCmZ1bmN0aW9uIFNheShbc3RyaW5nXSRtc2csIFtpbnRdJGljb24pIHsgW3ZvaWRdJHNoZWxsLlBvcHVwKCRtc2csIDE1LCAn16jXldeR15nXoNep15jXmdeZ158g16jXldeW16DXmNecIOKAlCDXpNeq15nXl9eqINeq15nXp9eZ15nXlCcsICRpY29uKSB9CgojINee15fXlteZ16gg15DXqiDXoNeq15nXkSDXlNeq15nXp9eZ15nXlCDXkdek15XXotecOiDXlNeg16rXmdeRINeU157Xk9eV15nXpyDXkNedINen15nXmdedLCDXkNeX16jXqiDXl9eZ16TXldepINec16TXmSDXnteh16TXqCDXlNeq15nXpyDXkdep15zXldepINeq15nXp9eZ15XXqiDXlNeh15jXmNeV16EKZnVuY3Rpb24gUmVzb2x2ZS1DYXNlRGlyKFtzdHJpbmddJHApIHsKICAkcCA9ICRwLlRyaW1FbmQoJ1wnKQogIGlmIChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRwIC1QYXRoVHlwZSBDb250YWluZXIpIHsgcmV0dXJuICRwIH0KICAkbSA9IFtyZWdleF06Ok1hdGNoKChTcGxpdC1QYXRoICRwIC1MZWFmKSwgJyg/PCFcZCk1XGR7NH0oPyFcZCknKQogIGlmICgtbm90ICRtLlN1Y2Nlc3MpIHsgdGhyb3cgIteU16rXmden15nXmdeUINec15Ag16DXntem15DXlCDXkdee15fXqdeROmBuJHAiIH0KICAkbnVtID0gJG0uVmFsdWUKICAkc3RhdHVzRGlyID0gU3BsaXQtUGF0aCAkcCAtUGFyZW50CiAgJGRpcnMgPSBAKCRzdGF0dXNEaXIpCiAgJHJvb3QgPSBTcGxpdC1QYXRoICRzdGF0dXNEaXIgLVBhcmVudAogIGlmICgkcm9vdCkgeyBmb3JlYWNoICgkbiBpbiBAKCfXpNeo15XXmden15jXmdedINeR15HXmdem15XXoicsICfXpNeo15XXmden15jXmdedINep15TXldep15zXnteVJywgJ9eR15XXmNecJykpIHsgJGRpcnMgKz0gKEpvaW4tUGF0aCAkcm9vdCAkbikgfSB9CiAgJGZvdW5kID0gQCgpCiAgZm9yZWFjaCAoJGQgaW4gKCRkaXJzIHwgU2VsZWN0LU9iamVjdCAtVW5pcXVlKSkgewogICAgaWYgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGQgLVBhdGhUeXBlIENvbnRhaW5lcikgewogICAgICBmb3JlYWNoICgkYyBpbiBbSU8uRGlyZWN0b3J5XTo6R2V0RGlyZWN0b3JpZXMoJGQsICIqJG51bSoiKSkgewogICAgICAgIGlmICgoU3BsaXQtUGF0aCAkYyAtTGVhZikgLW1hdGNoICIoPzwhXGQpJG51bSg/IVxkKSIpIHsgJGZvdW5kICs9ICRjIH0KICAgICAgfQogICAgfQogIH0KICAkZm91bmQgPSBAKCRmb3VuZCB8IFNlbGVjdC1PYmplY3QgLVVuaXF1ZSkKICBpZiAoJGZvdW5kLkNvdW50IC1lcSAxKSB7IHJldHVybiAkZm91bmRbMF0gfQogIGlmICgkZm91bmQuQ291bnQgLWVxIDApIHsgdGhyb3cgItec15Ag16DXntem15DXlCDXkdee15fXqdeRINeq15nXp9eZ15nXlCDXnNeq15nXpyAkbnVtIiB9CiAgdGhyb3cgKCLXoNee16bXkNeUINeZ15XXqteoINee16rXmden15nXmdeUINeQ15fXqiDXnNeq15nXpyAkbnVtIOKAlCDXmdepINec15TXqdeQ15nXqCDXqNenINeQ15fXqjpgbiIgKyAoJGZvdW5kIC1qb2luICJgbiIpKQp9Cgp0cnkgewogICRyYXcgPSBbVXJpXTo6VW5lc2NhcGVEYXRhU3RyaW5nKFtzdHJpbmddJGVudjpSUkZPTERFUl9VUkwpCiAgJHBkZnMgPSAkcmF3IC1tYXRjaCAnXm9wZW5wZGZzOicKICAkcGF0aCA9ICgkcmF3IC1yZXBsYWNlICdeKG9wZW5kaXJ8b3BlbnBkZnMpOi97MCwzfScsICcnKS5SZXBsYWNlKCcvJywgJ1wnKQogIGlmICgtbm90ICRwYXRoKSB7IHRocm93ICfXnNeQINeU16rXp9eR15wg16DXqteZ15EnIH0KICAkZGlyID0gUmVzb2x2ZS1DYXNlRGlyICRwYXRoCiAgaWYgKCRlbnY6UlJGT0xERVJfRFJZUlVOKSB7IFdyaXRlLU91dHB1dCAkZGlyOyByZXR1cm4gfSAgICMg15zXkdeT15nXp9eV16og15HXnNeR15Mg4oCUINee15PXpNeZ16Eg15XXnNeQINek15XXqteXCiAgaWYgKCRwZGZzKSB7CiAgICAkZmlsZXMgPSBAKEdldC1DaGlsZEl0ZW0gLUxpdGVyYWxQYXRoICRkaXIgLVJlY3Vyc2UgLUZpbGUgLUZpbHRlciAqLnBkZikKICAgIGlmICgkZmlsZXMuQ291bnQgLWVxIDApIHsgdGhyb3cgIteQ15nXnyDXp9eV15HXpteZIFBERiDXkdeq15nXp9eZ15nXlDpgbiRkaXIiIH0KICAgICRmaWxlcyB8IEZvckVhY2gtT2JqZWN0IHsgU3RhcnQtUHJvY2VzcyAtRmlsZVBhdGggJF8uRnVsbE5hbWUgfQogIH0gZWxzZSB7CiAgICBJbnZva2UtSXRlbSAtTGl0ZXJhbFBhdGggJGRpcgogIH0KfQpjYXRjaCB7CiAgaWYgKCRlbnY6UlJGT0xERVJfRFJZUlVOKSB7IFdyaXRlLU91dHB1dCAoJ0VSUjogJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKSB9IGVsc2UgeyBTYXkgJF8uRXhjZXB0aW9uLk1lc3NhZ2UgNDggfQp9Cg==';
+const OPENFOLDER_PS1_B64='77u/IyDXpNeq15nXl9eqINeq15nXp9eZ15nXqiDXqteZ16cgLyDXpNeq15nXl9eqINeb15wg16fXldeR16bXmSDXlC1QREYg16nXkdeUIOKAlCDXnteV16TXotecINee15TXkNeq16gg15PXqNeaIG9wZW5kaXI6Ly8vPNeg16rXmdeRPiDXkNeVIG9wZW5wZGZzOi8vLzzXoNeq15nXkT4KIyAo15TXm9eq15XXkdeqINee15LXmdei15Qg15HXntep16rXoNeUINeU16HXkdeZ15HXlCBSUkZPTERFUl9VUkwpLiDXkNedINeU16DXqteZ15Eg15TXnteT15XXmdenINec15Ag16fXmdeZ150g4oCUINee15DXqteoINeQ16og15TXqteZ16fXmdeZ15Qg15zXpNeZINee16HXpNeoINeU16rXmdenICg1INeh16TXqNeV16opLgojIG9wZW5kaXI6Ly8vINei150g16DXqteZ15Eg16nXnCDXp9eV15HXpSAoeGxzeCAvIGRvY3ggLyBwZGYpINek15XXqteXINeQ16og15TXp9eV15HXpSDXotem157XlSDigJQg157Xqdee16kg15DXqiAi16TXqteXINeQ16fXodecIiDXkdeT16Mg15TXm9eq15nXkdeULgokRXJyb3JBY3Rpb25QcmVmZXJlbmNlID0gJ1N0b3AnCiRzaGVsbCA9IE5ldy1PYmplY3QgLUNvbU9iamVjdCBXU2NyaXB0LlNoZWxsCmZ1bmN0aW9uIFNheShbc3RyaW5nXSRtc2csIFtpbnRdJGljb24pIHsgW3ZvaWRdJHNoZWxsLlBvcHVwKCRtc2csIDE1LCAn16jXldeR15nXoNep15jXmdeZ158g16jXldeW16DXmNecIOKAlCDXpNeq15nXl9eqINeq15nXp9eZ15nXlCcsICRpY29uKSB9CgojINee15fXlteZ16gg15DXqiDXoNeq15nXkSDXlNeq15nXp9eZ15nXlCDXkdek15XXotecOiDXlNeg16rXmdeRINeU157Xk9eV15nXpyDXkNedINen15nXmdedLCDXkNeX16jXqiDXl9eZ16TXldepINec16TXmSDXnteh16TXqCDXlNeq15nXpyDXkdep15zXldepINeq15nXp9eZ15XXqiDXlNeh15jXmNeV16EKZnVuY3Rpb24gUmVzb2x2ZS1DYXNlRGlyKFtzdHJpbmddJHApIHsKICAkcCA9ICRwLlRyaW1FbmQoJ1wnKQogIGlmIChUZXN0LVBhdGggLUxpdGVyYWxQYXRoICRwIC1QYXRoVHlwZSBDb250YWluZXIpIHsgcmV0dXJuICRwIH0KICAkbSA9IFtyZWdleF06Ok1hdGNoKChTcGxpdC1QYXRoICRwIC1MZWFmKSwgJyg/PCFcZCk1XGR7NH0oPyFcZCknKQogIGlmICgtbm90ICRtLlN1Y2Nlc3MpIHsgdGhyb3cgIteU16rXmden15nXmdeUINec15Ag16DXntem15DXlCDXkdee15fXqdeROmBuJHAiIH0KICAkbnVtID0gJG0uVmFsdWUKICAkc3RhdHVzRGlyID0gU3BsaXQtUGF0aCAkcCAtUGFyZW50CiAgJGRpcnMgPSBAKCRzdGF0dXNEaXIpCiAgJHJvb3QgPSBTcGxpdC1QYXRoICRzdGF0dXNEaXIgLVBhcmVudAogIGlmICgkcm9vdCkgeyBmb3JlYWNoICgkbiBpbiBAKCfXpNeo15XXmden15jXmdedINeR15HXmdem15XXoicsICfXpNeo15XXmden15jXmdedINep15TXldep15zXnteVJywgJ9eR15XXmNecJykpIHsgJGRpcnMgKz0gKEpvaW4tUGF0aCAkcm9vdCAkbikgfSB9CiAgJGZvdW5kID0gQCgpCiAgZm9yZWFjaCAoJGQgaW4gKCRkaXJzIHwgU2VsZWN0LU9iamVjdCAtVW5pcXVlKSkgewogICAgaWYgKFRlc3QtUGF0aCAtTGl0ZXJhbFBhdGggJGQgLVBhdGhUeXBlIENvbnRhaW5lcikgewogICAgICBmb3JlYWNoICgkYyBpbiBbSU8uRGlyZWN0b3J5XTo6R2V0RGlyZWN0b3JpZXMoJGQsICIqJG51bSoiKSkgewogICAgICAgIGlmICgoU3BsaXQtUGF0aCAkYyAtTGVhZikgLW1hdGNoICIoPzwhXGQpJG51bSg/IVxkKSIpIHsgJGZvdW5kICs9ICRjIH0KICAgICAgfQogICAgfQogIH0KICAkZm91bmQgPSBAKCRmb3VuZCB8IFNlbGVjdC1PYmplY3QgLVVuaXF1ZSkKICBpZiAoJGZvdW5kLkNvdW50IC1lcSAxKSB7IHJldHVybiAkZm91bmRbMF0gfQogIGlmICgkZm91bmQuQ291bnQgLWVxIDApIHsgdGhyb3cgItec15Ag16DXntem15DXlCDXkdee15fXqdeRINeq15nXp9eZ15nXlCDXnNeq15nXpyAkbnVtIiB9CiAgdGhyb3cgKCLXoNee16bXkNeUINeZ15XXqteoINee16rXmden15nXmdeUINeQ15fXqiDXnNeq15nXpyAkbnVtIOKAlCDXmdepINec15TXqdeQ15nXqCDXqNenINeQ15fXqjpgbiIgKyAoJGZvdW5kIC1qb2luICJgbiIpKQp9Cgp0cnkgewogICRyYXcgPSBbVXJpXTo6VW5lc2NhcGVEYXRhU3RyaW5nKFtzdHJpbmddJGVudjpSUkZPTERFUl9VUkwpCiAgJHBkZnMgPSAkcmF3IC1tYXRjaCAnXm9wZW5wZGZzOicKICAkcGF0aCA9ICgkcmF3IC1yZXBsYWNlICdeKG9wZW5kaXJ8b3BlbnBkZnMpOi97MCwzfScsICcnKS5SZXBsYWNlKCcvJywgJ1wnKQogIGlmICgtbm90ICRwYXRoKSB7IHRocm93ICfXnNeQINeU16rXp9eR15wg16DXqteZ15EnIH0KICAjINeg16rXmdeRINep157Xodeq15nXmdedINeR16fXldeR16UgT2ZmaWNlIC8gUERGICjXnNee16nXnCAuLi5cPNeq15nXp9eZ15nXqiDXlNeq15nXpz5cNTA2MjcueGxzeCkg4oCUINek15XXqteX15nXnSDXkNeqINeU16fXldeR16Ug16LXptee15UsINec15Ag15DXqiDXlNeq15nXp9eZ15nXlAogIGlmICgtbm90ICRwZGZzIC1hbmQgJHBhdGggLW1hdGNoICdcLih4bHN4fHhsc218eGxzfGRvY3h8ZG9jfHBkZikkJykgewogICAgJGxlYWYgPSBTcGxpdC1QYXRoICRwYXRoIC1MZWFmCiAgICAkZGlyID0gUmVzb2x2ZS1DYXNlRGlyIChTcGxpdC1QYXRoICRwYXRoIC1QYXJlbnQpCiAgICAkZmlsZSA9IEpvaW4tUGF0aCAkZGlyICRsZWFmCiAgICBpZiAoLW5vdCAoVGVzdC1QYXRoIC1MaXRlcmFsUGF0aCAkZmlsZSAtUGF0aFR5cGUgTGVhZikpIHsgdGhyb3cgIteU16fXldeR16UgJGxlYWYg15zXkCDXoNee16bXkCDXkdeq15nXp9eZ15nXlDpgbiRkaXIiIH0KICAgIGlmICgkZW52OlJSRk9MREVSX0RSWVJVTikgeyBXcml0ZS1PdXRwdXQgJGZpbGU7IHJldHVybiB9CiAgICBJbnZva2UtSXRlbSAtTGl0ZXJhbFBhdGggJGZpbGUKICAgIHJldHVybgogIH0KICAkZGlyID0gUmVzb2x2ZS1DYXNlRGlyICRwYXRoCiAgaWYgKCRlbnY6UlJGT0xERVJfRFJZUlVOKSB7IFdyaXRlLU91dHB1dCAkZGlyOyByZXR1cm4gfSAgICMg15zXkdeT15nXp9eV16og15HXnNeR15Mg4oCUINee15PXpNeZ16Eg15XXnNeQINek15XXqteXCiAgaWYgKCRwZGZzKSB7CiAgICAkZmlsZXMgPSBAKEdldC1DaGlsZEl0ZW0gLUxpdGVyYWxQYXRoICRkaXIgLVJlY3Vyc2UgLUZpbGUgLUZpbHRlciAqLnBkZikKICAgIGlmICgkZmlsZXMuQ291bnQgLWVxIDApIHsgdGhyb3cgIteQ15nXnyDXp9eV15HXpteZIFBERiDXkdeq15nXp9eZ15nXlDpgbiRkaXIiIH0KICAgICRmaWxlcyB8IEZvckVhY2gtT2JqZWN0IHsgU3RhcnQtUHJvY2VzcyAtRmlsZVBhdGggJF8uRnVsbE5hbWUgfQogIH0gZWxzZSB7CiAgICBJbnZva2UtSXRlbSAtTGl0ZXJhbFBhdGggJGRpcgogIH0KfQpjYXRjaCB7CiAgaWYgKCRlbnY6UlJGT0xERVJfRFJZUlVOKSB7IFdyaXRlLU91dHB1dCAoJ0VSUjogJyArICRfLkV4Y2VwdGlvbi5NZXNzYWdlKSB9IGVsc2UgeyBTYXkgJF8uRXhjZXB0aW9uLk1lc3NhZ2UgNDggfQp9Cg==';
 // הורדת קובץ .reg להגדרת פרוטוקול opendir://
 function downloadRegFile(){
   // VBS file content — כל תווים מיוחדים בנויים ע"י Chr() כדי להימנע מבעיות escaping
@@ -3574,6 +3574,152 @@ function ContactButtons({phone,email}){
       :<a href={'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(mail)} target="_blank" rel="noopener noreferrer" style={b}>✉️ מייל</a>)}
   </div>;
 }
+// ── דף הכתיבה (מיכאל בלבד, תיק בסטטוס "בכתיבה") ──
+// 1. תיקים דומים שכבר קיבלו שווי (אותו בניין / אותו רחוב / אותו גוש), מהחדש לישן, עם ₪ למ"ר ברוטו ונטו.
+// 2. הממוצע למ"ר ברוטו / נטו שבכל גיליון מסונן באקסל של התיק (מהרחוב / ברוטו דומות / נטו דומות).
+// 3. "פתח אקסל" — פותח את קובץ האקסל עצמו במחשב; משם: גיליון "צור קובץ Word" ← ייצוא ← דף הכללים ← Word.
+// הנתונים מגיעים מ-Apps Script (type=writeInfo, קריאה בלבד). "בנה מחדש" (type=excelRebuild) בונה שוב את הגיליונות המסוננים.
+function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose}){
+  const [data,setData]=useState(null);
+  const [err,setErr]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [rebuild,setRebuild]=useState(null);   // {busy} / {ok,text} / {err,text}
+  const scriptErr=e=>{
+    const m=String(e||'');
+    if(m==='unauthorized')return'אין הרשאה — יש להתחבר מחדש לאתר';
+    if(m.indexOf('סוג בקשה לא מוכר')!==-1)return'הסקריפט ב-Google עוד לא עודכן לגרסה שתומכת בדף הכתיבה (צריך להדביק את script_complete.js ולעדכן את שתי הפריסות).';
+    return m||'שגיאה';
+  };
+  const load=async()=>{
+    setLoading(true);setErr('');
+    try{
+      const j=await fetchScriptJson(`${APPS_SCRIPT_URL}?type=writeInfo&tikNum=${encodeURIComponent(caseNum)}&token=${encodeURIComponent(api.token||'')}`);
+      if(!j.success)throw new Error(scriptErr(j.error));
+      setData(j);
+    }catch(e){setErr(e.message||String(e));}
+    setLoading(false);
+  };
+  useEffect(()=>{load();},[caseNum]);
+  const doRebuild=async()=>{
+    if(!window.confirm('לבנות מחדש את גיליונות העסקאות באקסל של תיק '+caseNum+'?\n\n• הגיליונות האוטומטיים (מעובד / מהרחוב / ברוטו דומות / נטו דומות / צור קובץ Word) יימחקו וייבנו מחדש לפי הכתובת והשטחים שבמאגר עכשיו. שינויים ידניים בהם יאבדו.\n• ערכי "שווי סופי" שכבר הוזנו נשמרים.\n• גיליונות שהוספת בעצמך לא נפגעים.\n\nלפני האישור: לסגור את קובץ האקסל אם הוא פתוח במחשב.'))return;
+    setRebuild({busy:true});
+    try{
+      const j=await fetchScriptJson(`${APPS_SCRIPT_URL}?type=excelRebuild&tikNum=${encodeURIComponent(caseNum)}&token=${encodeURIComponent(api.token||'')}`,1);
+      if(!j.success)throw new Error(scriptErr(j.error));
+      const i=j.info||{};
+      setRebuild({ok:true,text:'✓ האקסל נבנה מחדש'+(i.streetFromName?' — הרחוב נלקח משם התיק ('+i.streetName+'), הלשונית צהובה':'')+((i.hasGross&&i.hasNet)?'':' · חסר שטח, לא כל הגיליונות נבנו')+'. הסנכרון למחשב לוקח כמה שניות.'});
+      load();
+    }catch(e){setRebuild({err:true,text:'הבנייה מחדש נכשלה: '+(e.message||e)});}
+  };
+  const nf=n=>(n===null||n===undefined||n==='')?'—':Number(n).toLocaleString('he-IL');
+  const me=data?.me||{};
+  const groups=data?.groups||{};
+  const excel=data?.excel||{sheets:[]};
+  const totalSimilar=(groups.building||[]).length+(groups.street||[]).length+(groups.gush||[]).length;
+  const th={padding:'6px 8px',fontSize:11.5,fontWeight:600,color:'#8a6d1f',textAlign:'right',borderBottom:`1px solid ${LINE}`,whiteSpace:'nowrap'};
+  const td={padding:'7px 8px',fontSize:13,color:INK,borderBottom:'1px solid #f1ebe0',textAlign:'right',whiteSpace:'nowrap'};
+  const tdNum={...td,fontVariantNumeric:'tabular-nums'};
+  const card={background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?12:16,marginBottom:14};
+  const h2={fontFamily:SERIF,fontSize:18,color:INK,marginBottom:4};
+  const sub={fontSize:12,color:'#8f8272',marginBottom:10,lineHeight:1.6};
+  const btn=(primary)=>({padding:'9px 18px',borderRadius:10,border:primary?'none':`1px solid ${LINE}`,background:primary?INK:'#fff',color:primary?GOLD_PALE:'#4b3400',fontSize:13.5,fontWeight:600,cursor:'pointer',fontFamily:'inherit',display:'inline-flex',alignItems:'center',gap:7});
+  const groupTable=(title,note,items)=>items&&items.length>0&&(
+    <div style={{marginTop:12}}>
+      <div style={{fontSize:13,fontWeight:600,color:'#4b3400',marginBottom:4}}>{title} <span style={{fontWeight:400,color:'#8f8272'}}>· {items.length}{note?' · '+note:''}</span></div>
+      <div style={{overflowX:'auto'}}>
+        <table style={{borderCollapse:'collapse',width:'100%',minWidth:760,tableLayout:'fixed'}}>
+          <colgroup>{[64,null,96,48,76,64,64,104,104,104,84].map((w,i)=><col key={i} style={w?{width:w}:{}}/>)}</colgroup>
+          <thead><tr>
+            {['תיק','כתובת','תאריך ביקור','חד׳','קומה','ברוטו','נטו','שווי','₪ למ"ר ברוטו','₪ למ"ר נטו',''].map((h,i)=><th key={i} style={th}>{h}</th>)}
+          </tr></thead>
+          <tbody>{items.map(o=>(
+            <tr key={o.tik}>
+              <td style={{...td,fontWeight:600,color:GOLD3}}>{o.tik}</td>
+              <td style={{...td,whiteSpace:'normal',minWidth:150}}>{[o.street,o.num].filter(Boolean).join(' ')}{o.apt?' · דירה '+o.apt:''}{o.city?', '+o.city:''}</td>
+              <td style={td}>{o.date||'—'}</td>
+              <td style={td}>{o.rooms||'—'}</td>
+              <td style={td}>{o.floor||'—'}</td>
+              <td style={tdNum}>{nf(o.gross)}</td>
+              <td style={tdNum}>{nf(o.net)}</td>
+              <td style={{...tdNum,fontWeight:600}}>{nf(o.value)}</td>
+              <td style={{...tdNum,fontWeight:600,background:'#fbf8f2'}}>{nf(o.ppmG)}</td>
+              <td style={{...tdNum,fontWeight:600,background:'#fbf8f2'}}>{nf(o.ppmN)}</td>
+              <td style={td}><a href={location.pathname+'?tik='+o.tik} target="_blank" rel="noopener noreferrer" style={{color:GOLD3,fontSize:12,textDecoration:'none',fontWeight:600}}>פתח תיק ←</a></td>
+            </tr>))}</tbody>
+        </table>
+      </div>
+    </div>);
+  const xlPath=folderPath?folderPath.replace(/[\\\/]+$/,'')+'\\'+caseNum+'.xlsx':'';
+  const excelNote={missing:'לא נמצא קובץ '+caseNum+'.xlsx בתיקיית התיק ב-Drive.',nofolder:'תיקיית התיק לא נמצאה ב-Drive (פרויקטים בביצוע).',raw:'קובץ האקסל קיים אבל עוד לא עובד — אין בו גיליונות מסוננים. "בנה" ייצור אותם.',error:'קריאת האקסל נכשלה: '+(excel.error||'')}[excel.state]||'';
+  return (
+    <div style={{position:'absolute',inset:0,zIndex:700,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.6)'}} onClick={e=>e.stopPropagation()}>
+      <div style={{background:SAND,borderRadius:isMobile?0:18,width:isMobile?'100%':'min(1080px,97vw)',height:isMobile?'100%':'94dvh',display:'flex',flexDirection:'column',overflow:'hidden',boxShadow:'0 24px 60px rgba(0,0,0,0.35)',direction:'rtl'}}>
+        <div style={{background:INK,padding:isMobile?'12px 14px':'16px 24px',display:'flex',alignItems:'center',gap:12,flexShrink:0}}>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:12,fontWeight:600,color:GOLD2,letterSpacing:'0.08em'}}>כתיבה · תיק {caseNum}</div>
+            <div style={{fontFamily:SERIF,fontSize:isMobile?16:20,color:GOLD_PALE,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{caseName}</div>
+          </div>
+          <button onClick={load} disabled={loading} title="טעינה מחדש של הנתונים" style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'6px 12px',color:'rgba(255,255,255,0.85)',cursor:loading?'wait':'pointer',fontSize:12.5,fontFamily:'inherit'}}>רענון</button>
+          <button onClick={onClose} style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'6px 14px',color:'rgba(255,255,255,0.85)',cursor:'pointer',fontSize:12.5,fontFamily:'inherit'}}>סגירה ✕</button>
+        </div>
+        <div style={{flex:1,overflowY:'auto',padding:isMobile?10:20}}>
+          {loading&&!data&&<div style={{display:'flex',alignItems:'center',gap:10,justifyContent:'center',padding:60,color:'#6b5e50',fontSize:14}}><Spinner size={16} color={GOLD3}/>טוען תיקים דומים ואת נתוני האקסל…</div>}
+          {err&&<div style={{fontSize:13.5,color:'#991b1b',background:'#fef2f2',border:'1px solid #fecaca',borderRadius:10,padding:'12px 16px',marginBottom:14,lineHeight:1.6}}>⚠️ {err} <button onClick={load} style={{marginRight:10,padding:'3px 12px',borderRadius:7,border:'1px solid #fecaca',background:'#fff',color:'#991b1b',cursor:'pointer',fontSize:12.5,fontFamily:'inherit'}}>נסה שוב</button></div>}
+          {data&&<>
+            <div style={{...card,display:'flex',flexWrap:'wrap',gap:'8px 26px',alignItems:'center'}}>
+              <div><div style={{fontSize:11,color:'#8a6d1f',fontWeight:600}}>הנכס</div>
+                <div style={{fontSize:15,fontWeight:600,color:INK}}>{[me.street,me.num].filter(Boolean).join(' ')||'אין כתובת'}{me.apt?' · דירה '+me.apt:''}{me.city?', '+me.city:''}
+                  {me.addrFromName&&<span title="אין עדיין כתובת בגיליון AI — הכתובת נלקחה משם התיק" style={{marginRight:8,fontSize:11.5,fontWeight:600,background:'#fef08a',color:'#713f12',borderRadius:6,padding:'2px 8px'}}>משם התיק — לא סופי</span>}</div></div>
+              {[['גוש / חלקה',[me.gush,me.helka].filter(Boolean).join(' / ')],['חדרים',me.rooms],['קומה',me.floor],['ברוטו',me.gross?nf(me.gross)+' מ"ר':''],['נטו (רשום)',me.net?nf(me.net)+' מ"ר':'']].map(([l,v])=>(
+                <div key={l}><div style={{fontSize:11,color:'#8a6d1f',fontWeight:600}}>{l}</div><div style={{fontSize:14,color:v?INK:'#b3a898'}}>{v||'—'}</div></div>))}
+              {!me.inMaagar&&<div style={{fontSize:12,color:'#9a3412',background:'#fff7ed',borderRadius:7,padding:'5px 10px'}}>לתיק עוד אין שורה בגיליון "מאגר"</div>}
+            </div>
+
+            <div style={card}>
+              <div style={h2}>תיקים דומים שכבר הוערכו</div>
+              <div style={sub}>מגיליון "מאגר" — רק תיקים שכבר יש להם שווי. כל תיק מופיע בקבוצה הקרובה ביותר שלו, מהחדש לישן. "נטו" = שטח רשום.</div>
+              {totalSimilar===0&&<div style={{fontSize:13.5,color:'#6b5e50',padding:'8px 0'}}>{me.street||me.gush?'לא נמצאו במאגר תיקים עם שווי באותו בניין, באותו רחוב או באותו גוש.':'אין לתיק כתובת או גוש — אי אפשר לחפש תיקים דומים.'}</div>}
+              {groupTable('אותו בניין',[me.street,me.num].filter(Boolean).join(' '),groups.building)}
+              {groupTable('אותו רחוב',me.street,groups.street)}
+              {groupTable('אותו גוש',me.gush?'גוש '+me.gush:'',groups.gush)}
+            </div>
+
+            <div style={card}>
+              <div style={h2}>האקסל של התיק</div>
+              <div style={sub}>הממוצע למ"ר משורת "ממוצע" שבכל גיליון, כפי שהוא שמור בקובץ{excel.updated?' (עודכן '+excel.updated+')':''}. "שווי לפי הממוצע" = הממוצע × שטח הנכס.</div>
+              {excelNote&&<div style={{fontSize:13,color:'#9a3412',background:'#fff7ed',borderRadius:8,padding:'8px 12px',marginBottom:10}}>{excelNote}</div>}
+              {excel.state==='ready'&&(excel.sheets||[]).length===0&&<div style={{fontSize:13,color:'#9a3412',background:'#fff7ed',borderRadius:8,padding:'8px 12px',marginBottom:10}}>בקובץ אין אף אחד משלושת הגיליונות המסוננים (מהרחוב / ברוטו דומות / נטו דומות) — ייתכן ששמותיהם שונו או שנמחקו.</div>}
+              {(excel.sheets||[]).length>0&&<div style={{overflowX:'auto'}}>
+                <table style={{borderCollapse:'collapse',width:'100%',minWidth:560}}>
+                  <thead><tr>{['גיליון','עסקאות','ממוצע למ"ר ברוטו','ממוצע למ"ר נטו','שווי לפי ברוטו','שווי לפי נטו'].map((h,i)=><th key={i} style={th}>{h}</th>)}</tr></thead>
+                  <tbody>{excel.sheets.map(s=>(
+                    <tr key={s.key}>
+                      <td style={{...td,fontWeight:600}}>{s.name}{s.marked&&<span title="הלשונית צבועה — הרחוב נלקח משם התיק, לא 100%" style={{marginRight:8,fontSize:11,fontWeight:600,background:'#fef08a',color:'#713f12',borderRadius:6,padding:'1px 7px'}}>צהוב</span>}</td>
+                      <td style={tdNum}>{nf(s.count)}</td>
+                      <td style={{...tdNum,fontWeight:600,background:'#fbf8f2'}}>{nf(s.avgGross)}</td>
+                      <td style={{...tdNum,fontWeight:600,background:'#fbf8f2'}}>{nf(s.avgNet)}</td>
+                      <td style={tdNum}>{s.avgGross&&me.gross?nf(Math.round(s.avgGross*me.gross)):'—'}</td>
+                      <td style={tdNum}>{s.avgNet&&me.net?nf(Math.round(s.avgNet*me.net)):'—'}</td>
+                    </tr>))}</tbody>
+                </table>
+              </div>}
+              {excel.state==='ready'&&(excel.sheets||[]).length>0&&(excel.sheets||[]).length<3&&<div style={{fontSize:12,color:'#8f8272',marginTop:8}}>לא כל שלושת הגיליונות קיימים בקובץ — גיליון "ברוטו דומות" / "נטו דומות" נבנה רק כשיש שטח במאגר.</div>}
+              <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
+                {!isMobile&&excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={()=>xlPath?openFolder(xlPath):alert('לא הוגדר נתיב בסיס לתיקיות — הגדרות ← חיבור לתיקיות במחשב')} title={xlPath} style={btn(true)}>פתח אקסל</button>}
+                {excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={doRebuild} disabled={rebuild?.busy} style={{...btn(false),cursor:rebuild?.busy?'wait':'pointer'}}>
+                  {rebuild?.busy?<><Spinner size={12} color={GOLD3}/>בונה… (כדקה)</>:(excel.state==='raw'?'בנה':'בנה מחדש')}</button>}
+                {rebuild&&!rebuild.busy&&<span style={{fontSize:12.5,color:rebuild.err?'#991b1b':'#166534'}}>{rebuild.text}</span>}
+              </div>
+              {!isMobile&&<div style={{fontSize:12,color:'#8f8272',marginTop:10,lineHeight:1.7}}>
+                ההמשך: באקסל — גיליון "צור קובץ Word" ← הזנת השווי ← "ייצוא". נפתח דף הייצוא עם כללי ההרכבה, ומשם ל-Word.<br/>
+                אם במקום האקסל מופיעה הודעה שהתיקייה לא נמצאה — יש להוריד ולהפעיל פעם אחת את קובץ ההגדרה: הגדרות ← חיבור לתיקיות במחשב.
+              </div>}
+            </div>
+          </>}
+        </div>
+      </div>
+    </div>);
+}
 function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDeleteProject,onDeleteCase,user,initialTab}){
   const isMobile=useIsMobile();
   const [form,setForm]=useState({...project});
@@ -3587,6 +3733,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
   const [folderVerifyErr,setFolderVerifyErr]=useState('');
   // טיוטת מייל לבנק — {busy} / {ok,text} / {err,text}
   const [bankDraft,setBankDraft]=useState(null);
+  const [writingOpen,setWritingOpen]=useState(false);   // דף הכתיבה (מיכאל בלבד, סטטוס "בכתיבה")
   const handleBankDraft=async()=>{
     if(!caseNum)return;
     if(!_fp){setBankDraft({err:true,text:'לא הוגדר נתיב בסיס לתיקיות — הגדרות ← המחשב הזה'});return;}
@@ -4063,6 +4210,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
           </div>
         </div>
       )}
+      {writingOpen&&caseNum&&<WritingPanel caseNum={caseNum} caseName={matchedCase?.folder||project.name||''} folderPath={_bp&&matchedCase?.folder?_fp:''} isMobile={isMobile} onClose={()=>setWritingOpen(false)}/>}
       {/* דיאלוג תזכורת העברת תיקייה */}
       {folderReminderStatus&&(
         <div style={{position:'absolute',inset:0,zIndex:700,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.6)'}} onClick={e=>e.stopPropagation()}>
@@ -4123,6 +4271,11 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                   style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'4px 10px',color:'rgba(255,255,255,0.8)',cursor:bankDraft?.busy?'wait':'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit'}}>
                   {bankDraft?.busy?<Spinner size={12} color={GOLD_PALE}/>:<Icon name="mail" size={14} color={GOLD2}/>}
                   <span style={{fontSize:11}}>{bankDraft?.busy?(bankDraft.text||'מכין טיוטה…'):'טיוטה לבנק'}</span>
+                </button>}
+                {caseNum&&!isGeneralTask&&form.status==='בכתיבה'&&USER_BY_EMAIL[(user?.email||'').toLowerCase()]==='מיכאל'&&<button onClick={()=>setWritingOpen(true)}
+                  title="דף הכתיבה: תיקים דומים שכבר הוערכו, ממוצעי האקסל של התיק ופתיחת האקסל"
+                  style={{background:GOLD2,border:`1px solid ${GOLD2}`,borderRadius:8,padding:'4px 12px',color:INK,cursor:'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit',fontWeight:600}}>
+                  <Icon name="pencil" size={13} color={INK}/><span style={{fontSize:11.5}}>כתיבה</span>
                 </button>}
                 {matchedCase&&!isGeneralTask&&<button onClick={openRename} title="שינוי שם התיק (עיר / רחוב / לקוח) — כולל שינוי שם התיקייה ב-Drive"
                   style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'4px 10px',color:'rgba(255,255,255,0.8)',cursor:'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit'}}>
@@ -6903,7 +7056,7 @@ function SettingsView({user,settings,onSetting,managed,onUpdateFolderLinks}){
         {/* שלב 1 */}
         <div style={{marginBottom:16}}>
           <div style={{fontSize:13,fontWeight:600,color:'#3a2a00',marginBottom:6}}>שלב 1 — הגדר פרוטוקול Windows</div>
-          <div style={{fontSize:12,color:'#6b5e50',marginBottom:8}}>הורד את הקובץ והפעל אותו (לחיצה כפולה). פעולה זו נדרשת פעם אחת בלבד לכל מחשב. לאחר מכן פתיחת תיקיות תהיה ללא חלון נוסף. הקובץ מתקין גם את ייצוא השומה ל-PDF דרך Word (לכפתור "טיוטה לבנק") — מי שהתקין לפני גרסה v109 צריך להוריד ולהפעיל אותו שוב.</div>
+          <div style={{fontSize:12,color:'#6b5e50',marginBottom:8}}>הורד את הקובץ והפעל אותו (לחיצה כפולה). פעולה זו נדרשת פעם אחת בלבד לכל מחשב. לאחר מכן פתיחת תיקיות תהיה ללא חלון נוסף. הקובץ מתקין גם את ייצוא השומה ל-PDF דרך Word (לכפתור "טיוטה לבנק") — מי שהתקין לפני גרסה v109 צריך להוריד ולהפעיל אותו שוב. מגרסה v173 הקובץ פותח גם את קובץ האקסל של התיק ("פתח אקסל" בדף הכתיבה) — גם לזה נדרשת הורדה והפעלה מחדש, פעם אחת.</div>
           <button onClick={downloadRegFile} style={{padding:'8px 18px',borderRadius:9,border:`1.5px solid ${GOLD}`,background:'#fef9e8',color:GOLD3,cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:7}}>
             הורד קובץ הגדרה (.bat)
           </button>
@@ -8254,7 +8407,13 @@ function App(){
   useEffect(()=>{if(!isMobile)setDrawerOpen(false);},[isMobile]);
   React.useEffect(()=>{_goToManaged=(caseNum)=>{setManagedSearch(caseNum||'');setView('managed');};
     _goToVisit=(caseNum)=>{_pendingVisitCase=String(caseNum||'').trim()||null;setView('visit');};
-    _openCaseAt=(caseNum,tab)=>{_pendingCaseOpen={caseNum:String(caseNum||'').trim(),tab:tab||'main'};setView('managed');};},[]);
+    _openCaseAt=(caseNum,tab)=>{_pendingCaseOpen={caseNum:String(caseNum||'').trim(),tab:tab||'main'};setView('managed');};
+    // קישור ישיר לתיק: ?tik=5XXXX (מדף הכתיבה — "פתח תיק", ומדף הייצוא — "התיק באתר"). נפתח ב"כלל התיקים" והפרמטר מוסר מהכתובת.
+    try{
+      const dl=new URLSearchParams(window.location.search).get('tik');
+      if(dl&&/^5\d{4}$/.test(dl)){_openCaseAt(dl,'main');window.history.replaceState(null,'',window.location.pathname);}
+    }catch(_){}
+  },[]);
   React.useEffect(()=>{
     _goToProject=(caseNum)=>{
       const cn=String(caseNum||'').trim();
