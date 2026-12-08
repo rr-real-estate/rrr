@@ -6,6 +6,7 @@
   "scope": "/rrr/",
   "display": "standalone",
   "launch_handler": { "client_mode": "focus-existing" },
+  "handle_links": "preferred",
   "orientation": "portrait",
   "theme_color": "#0d0d0d",
   "background_color": "#f0ede8",
