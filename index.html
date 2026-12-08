@@ -3748,6 +3748,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
               </div>}
               <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
                 {!isMobile&&excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={()=>xlPath?openFolder(xlPath):alert('לא הוגדר נתיב בסיס לתיקיות — הגדרות ← חיבור לתיקיות במחשב')} title={xlPath} style={btn(true)}>פתח אקסל</button>}
+                {!isMobile&&folderPath&&<button onClick={()=>openPdfs(folderPath)} title="פתח את כל קובצי ה-PDF שבתיקייה" style={btn(false)}><PdfStackIcon size={18}/>פתח PDF</button>}
                 {excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={doRebuild} disabled={rebuild?.busy} style={{...btn(false),cursor:rebuild?.busy?'wait':'pointer'}}>
                   {rebuild?.busy?<><Spinner size={12} color={GOLD3}/>בונה… (כדקה)</>:(excel.state==='raw'?'בנה':'בנה מחדש')}</button>}
                 <button onClick={()=>setStep('final')} title="מעבר לשלב השווי הסופי בלי קישור מהאקסל — הקלדה ידנית" style={btn(false)}>שווי סופי ←</button>
