@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v173'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v174'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3579,7 +3579,23 @@ function ContactButtons({phone,email}){
 // 2. הממוצע למ"ר ברוטו / נטו שבכל גיליון מסונן באקסל של התיק (מהרחוב / ברוטו דומות / נטו דומות).
 // 3. "פתח אקסל" — פותח את קובץ האקסל עצמו במחשב; משם: גיליון "צור קובץ Word" ← ייצוא ← דף הכללים ← Word.
 // הנתונים מגיעים מ-Apps Script (type=writeInfo, קריאה בלבד). "בנה מחדש" (type=excelRebuild) בונה שוב את הגיליונות המסוננים.
-function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose}){
+// final = ערכי "שווי סופי" שהגיעו מקישור בריבוע הסיכום באקסל ({shovi,mahir,uluyot,karka,makor}) — הדף נפתח ישר בשלב האישור.
+// שלבים: main (תיקים דומים + אקסל) ← final (אישור שווי + נתוני שיפוץ) ← export (דף הייצוא של Apps Script בתוך החלון: שמירה למאגר, כללים, Word).
+function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
+  const emptyFinal={shovi:'',mahir:'',uluyot:'',karka:'',hatzaa:'',sium:'',makor:''};
+  const [step,setStep]=useState(final?'final':'main');
+  const [fv,setFv]=useState({...emptyFinal,...(final||{})});
+  const [exportUrl,setExportUrl]=useState('');
+  useEffect(()=>{if(final){setFv({...emptyFinal,...final});setExportUrl('');setStep('final');}},[final]);
+  const digits=v=>String(v==null?'':v).replace(/[^0-9]/g,'');
+  const money=v=>{const d=digits(v);return d?Number(d).toLocaleString('he-IL'):'';};
+  const goExport=()=>{
+    if(!digits(fv.shovi)){alert('חסר שווי');return;}
+    const q=new URLSearchParams({tikNum:caseNum,action:'export',embed:'1'});
+    [['shovi',fv.shovi],['mahir',fv.mahir],['uluyot_bniya',fv.uluyot],['karka',fv.karka],['hataat_shiputs',fv.hatzaa],['shovi_sium',fv.sium]].forEach(([k,v])=>{const d=digits(v);if(d)q.set(k,d);});
+    const mk=String(fv.makor||'').trim();if(mk)q.set('makor',mk);
+    setExportUrl(APPS_SCRIPT_URL+'?'+q.toString());setStep('export');
+  };
   const [data,setData]=useState(null);
   const [err,setErr]=useState('');
   const [loading,setLoading]=useState(true);
@@ -3662,7 +3678,37 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose}){
           <button onClick={load} disabled={loading} title="טעינה מחדש של הנתונים" style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'6px 12px',color:'rgba(255,255,255,0.85)',cursor:loading?'wait':'pointer',fontSize:12.5,fontFamily:'inherit'}}>רענון</button>
           <button onClick={onClose} style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'6px 14px',color:'rgba(255,255,255,0.85)',cursor:'pointer',fontSize:12.5,fontFamily:'inherit'}}>סגירה ✕</button>
         </div>
-        <div style={{flex:1,overflowY:'auto',padding:isMobile?10:20}}>
+        {step==='export'&&<div style={{flex:1,display:'flex',flexDirection:'column',minHeight:0}}>
+          <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'8px 16px',background:'#fff',borderBottom:`1px solid ${LINE}`,flexShrink:0}}>
+            <button onClick={()=>setStep('final')} style={{...btn(false),padding:'6px 14px',fontSize:12.5}}>→ חזרה לשווי</button>
+            <span style={{fontSize:12.5,color:'#6b5e50'}}>הערכים נשמרים במאגר עם טעינת הדף שלמטה. אם הוא לא נטען — <a href={exportUrl.replace('&embed=1','')} target="_blank" rel="noopener noreferrer" style={{color:GOLD3,fontWeight:600}}>לפתוח בלשונית נפרדת</a>.</span>
+          </div>
+          <iframe key={exportUrl} src={exportUrl} title="ייצוא" style={{flex:1,border:'none',width:'100%',background:SAND}}/>
+        </div>}
+        {step==='final'&&<div style={{flex:1,overflowY:'auto',padding:isMobile?10:20}}>
+          <div style={{...card,maxWidth:640,margin:'0 auto'}}>
+            <div style={h2}>שווי סופי</div>
+            <div style={sub}>{final?'הערכים הגיעו מהאקסל — לבדוק, להשלים נתוני שיפוץ אם יש, ולהמשיך.':'הקלדה ידנית של הערכים. דרך המלך: קישור "שווי סופי" בריבוע הסיכום באקסל ממלא אותם לבד.'}</div>
+            <div style={{marginBottom:14}}>
+              <div style={{fontSize:12,color:'#8a6d1f',fontWeight:600,marginBottom:4}}>מקור השווי (נשמר במאגר)</div>
+              <input value={fv.makor} onChange={e=>setFv(f=>({...f,makor:e.target.value}))} placeholder="למשל: עסקאות נטו דומות · נטו"
+                style={{width:'100%',boxSizing:'border-box',padding:'9px 12px',borderRadius:9,border:`1px solid ${LINE}`,fontSize:15,fontFamily:'inherit',background:final?'#fffbea':'#fff'}}/>
+            </div>
+            <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr',gap:12}}>
+              {[['shovi','שווי'],['mahir','מימוש מהיר'],['uluyot','עלויות בנייה'],['karka','קרקע'],['hatzaa','הצעת שיפוץ'],['sium','שווי בסיום שיפוץ']].map(([k,l])=>(
+                <div key={k}>
+                  <div style={{fontSize:12,color:'#8a6d1f',fontWeight:600,marginBottom:4}}>{l}{(k==='hatzaa'||k==='sium')&&<span style={{fontWeight:400,color:'#8f8272'}}> · רק אם יש שיפוץ</span>}</div>
+                  <input value={money(fv[k])} inputMode="numeric" onChange={e=>setFv(f=>({...f,[k]:digits(e.target.value)}))}
+                    style={{width:'100%',boxSizing:'border-box',padding:'9px 12px',borderRadius:9,border:`1px solid ${k==='shovi'?GOLD2:LINE}`,fontSize:17,fontWeight:k==='shovi'?700:500,fontFamily:'inherit',direction:'ltr',textAlign:'right',fontVariantNumeric:'tabular-nums'}}/>
+                </div>))}
+            </div>
+            <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}>
+              <button onClick={goExport} style={btn(true)}>שמור למאגר והמשך לכללים ←</button>
+              <button onClick={()=>setStep('main')} style={btn(false)}>→ חזרה לתיקים דומים ולאקסל</button>
+            </div>
+          </div>
+        </div>}
+        <div style={{flex:1,overflowY:'auto',padding:isMobile?10:20,display:step==='main'?'block':'none'}}>
           {loading&&!data&&<div style={{display:'flex',alignItems:'center',gap:10,justifyContent:'center',padding:60,color:'#6b5e50',fontSize:14}}><Spinner size={16} color={GOLD3}/>טוען תיקים דומים ואת נתוני האקסל…</div>}
           {err&&<div style={{fontSize:13.5,color:'#991b1b',background:'#fef2f2',border:'1px solid #fecaca',borderRadius:10,padding:'12px 16px',marginBottom:14,lineHeight:1.6}}>⚠️ {err} <button onClick={load} style={{marginRight:10,padding:'3px 12px',borderRadius:7,border:'1px solid #fecaca',background:'#fff',color:'#991b1b',cursor:'pointer',fontSize:12.5,fontFamily:'inherit'}}>נסה שוב</button></div>}
           {data&&<>
@@ -3708,10 +3754,12 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose}){
                 {!isMobile&&excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={()=>xlPath?openFolder(xlPath):alert('לא הוגדר נתיב בסיס לתיקיות — הגדרות ← חיבור לתיקיות במחשב')} title={xlPath} style={btn(true)}>פתח אקסל</button>}
                 {excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={doRebuild} disabled={rebuild?.busy} style={{...btn(false),cursor:rebuild?.busy?'wait':'pointer'}}>
                   {rebuild?.busy?<><Spinner size={12} color={GOLD3}/>בונה… (כדקה)</>:(excel.state==='raw'?'בנה':'בנה מחדש')}</button>}
+                <button onClick={()=>setStep('final')} title="מעבר לשלב השווי הסופי בלי קישור מהאקסל — הקלדה ידנית" style={btn(false)}>שווי סופי ←</button>
                 {rebuild&&!rebuild.busy&&<span style={{fontSize:12.5,color:rebuild.err?'#991b1b':'#166534'}}>{rebuild.text}</span>}
               </div>
               {!isMobile&&<div style={{fontSize:12,color:'#8f8272',marginTop:10,lineHeight:1.7}}>
-                ההמשך: באקסל — גיליון "צור קובץ Word" ← הזנת השווי ← "ייצוא". נפתח דף הייצוא עם כללי ההרכבה, ומשם ל-Word.<br/>
+                ההמשך: באקסל, מתחת לריבוע הסיכום של הגיליון שנבחר — "▶ סופי ברוטו" או "▶ סופי נטו". הקישור מחזיר לכאן עם ארבעת המספרים, ומכאן לכללים ול-Word.<br/>
+                בקובץ שנבנה לפני העדכון אין עדיין קישורים כאלה: "בנה מחדש" מוסיף אותם, או "שווי סופי ←" להקלדה ידנית. הגיליון "צור קובץ Word" ממשיך לעבוד כמו קודם.<br/>
                 אם במקום האקסל מופיעה הודעה שהתיקייה לא נמצאה — יש להוריד ולהפעיל פעם אחת את קובץ ההגדרה: הגדרות ← חיבור לתיקיות במחשב.
               </div>}
             </div>
@@ -3720,7 +3768,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose}){
       </div>
     </div>);
 }
-function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDeleteProject,onDeleteCase,user,initialTab}){
+function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDeleteProject,onDeleteCase,user,initialTab,writeFinal}){
   const isMobile=useIsMobile();
   const [form,setForm]=useState({...project});
   const [saving,setSaving]=useState(false);
@@ -3734,6 +3782,10 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
   // טיוטת מייל לבנק — {busy} / {ok,text} / {err,text}
   const [bankDraft,setBankDraft]=useState(null);
   const [writingOpen,setWritingOpen]=useState(false);   // דף הכתיבה (מיכאל בלבד, סטטוס "בכתיבה")
+  const [writingFinal,setWritingFinal]=useState(null);  // ערכי "שווי סופי" מקישור באקסל — דף הכתיבה נפתח ישר בשלב האישור
+  useEffect(()=>{
+    if(writeFinal&&USER_BY_EMAIL[(user?.email||'').toLowerCase()]==='מיכאל'){setWritingFinal(writeFinal);setWritingOpen(true);}
+  },[writeFinal]);
   const handleBankDraft=async()=>{
     if(!caseNum)return;
     if(!_fp){setBankDraft({err:true,text:'לא הוגדר נתיב בסיס לתיקיות — הגדרות ← המחשב הזה'});return;}
@@ -4210,7 +4262,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
           </div>
         </div>
       )}
-      {writingOpen&&caseNum&&<WritingPanel caseNum={caseNum} caseName={matchedCase?.folder||project.name||''} folderPath={_bp&&matchedCase?.folder?_fp:''} isMobile={isMobile} onClose={()=>setWritingOpen(false)}/>}
+      {writingOpen&&caseNum&&<WritingPanel caseNum={caseNum} caseName={matchedCase?.folder||project.name||''} folderPath={_bp&&matchedCase?.folder?_fp:''} isMobile={isMobile} final={writingFinal} onClose={()=>{setWritingOpen(false);setWritingFinal(null);}}/>}
       {/* דיאלוג תזכורת העברת תיקייה */}
       {folderReminderStatus&&(
         <div style={{position:'absolute',inset:0,zIndex:700,display:'flex',alignItems:'center',justifyContent:'center',background:'rgba(0,0,0,0.6)'}} onClick={e=>e.stopPropagation()}>
@@ -5595,7 +5647,7 @@ function AddCaseModal({onClose,onAdd,cases}){
 }
 
 // ═══════════════ MANAGED CASES VIEW ══════════════════════════════
-function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteCase,onDeleteProject,initialSearch,onSearchConsumed,isMobile,user,settings,onUpdate}){
+function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteCase,onDeleteProject,initialSearch,onSearchConsumed,isMobile,user,settings,onUpdate,caseOpenTick}){
   const [search,setSearch]=useState('');
   const [filters,setFilters]=useState({status:'',bank:'',city:'',purpose:'',propType:'',advisor:''});
   useEffect(()=>{
@@ -5607,8 +5659,9 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
   useEffect(()=>{
     if(!_pendingCaseOpen)return;
     const p=_pendingCaseOpen;const cs=(cases||[]).find(x=>String(x.caseNum||'').trim()===p.caseNum);
-    if(cs){_pendingCaseOpen=null;setInitTab(p.tab);setSelected(cs);}
-  },[cases]);
+    if(cs){_pendingCaseOpen=null;try{sessionStorage.removeItem('rrPendingCase');}catch(_){}setInitTab(p.tab);setWriteFinal(p.final?{...p.final,_k:Date.now()}:null);setSelected(cs);}
+  },[cases,caseOpenTick]);
+  const [writeFinal,setWriteFinal]=useState(null);   // ערכי "שווי סופי" שהגיעו מקישור באקסל — נפתחים בדף הכתיבה של התיק
   const [adding,setAdding]=useState(false);
   const [sortKey,setSortKey]=useState('caseNum');
   const [sortDir,setSortDir]=useState('desc');
@@ -5825,7 +5878,7 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
           syncVisitCalendar(prev,upd);
           if(upd.status==='בכתיבה'&&prev.status!=='בכתיבה'){const tk=(upd.name.match(/\b(5\d{4})\b/)||[])[1];if(tk)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum:tk})}).catch(()=>{});}
         };
-        return <ProjectDetailPanel project={proj} initialTab={initTab} onClose={()=>{setSelected(null);setInitTab(null);}} onSave={handleSaveWork}
+        return <ProjectDetailPanel project={proj} initialTab={initTab} writeFinal={writeFinal} onClose={()=>{setSelected(null);setInitTab(null);setWriteFinal(null);}} onSave={handleSaveWork}
           managed={cases} onUpdateCase={onUpdateCase}
           onDeleteProject={(rowNum)=>{if(onDeleteProject)onDeleteProject(rowNum);setSelected(null);}}
           onDeleteCase={(rowNum)=>{if(onDeleteCase)onDeleteCase(rowNum);setSelected(null);}}
@@ -8401,18 +8454,35 @@ function App(){
   React.useLayoutEffect(()=>{if(mainScrollRef.current)mainScrollRef.current.scrollTop=0;},[view]);
   const [managedSearch,setManagedSearch]=useState('');
   const [openProjectRow,setOpenProjectRow]=useState(null);
+  const [caseOpenTick,setCaseOpenTick]=useState(0);   // עולה בכל _openCaseAt — כדי ש"כלל התיקים" יפתח את התיק גם כשהוא כבר על המסך
   const [closedTasks,setClosedTasks]=useState([]); // תיקים סגורים עם משימות פתוחות
   const [projectSearch,setProjectSearch]=useState('');
   // סגור drawer אוטומטית כשעוברים ל-landscape
   useEffect(()=>{if(!isMobile)setDrawerOpen(false);},[isMobile]);
   React.useEffect(()=>{_goToManaged=(caseNum)=>{setManagedSearch(caseNum||'');setView('managed');};
     _goToVisit=(caseNum)=>{_pendingVisitCase=String(caseNum||'').trim()||null;setView('visit');};
-    _openCaseAt=(caseNum,tab)=>{_pendingCaseOpen={caseNum:String(caseNum||'').trim(),tab:tab||'main'};setView('managed');};
-    // קישור ישיר לתיק: ?tik=5XXXX (מדף הכתיבה — "פתח תיק", ומדף הייצוא — "התיק באתר"). נפתח ב"כלל התיקים" והפרמטר מוסר מהכתובת.
-    try{
-      const dl=new URLSearchParams(window.location.search).get('tik');
-      if(dl&&/^5\d{4}$/.test(dl)){_openCaseAt(dl,'main');window.history.replaceState(null,'',window.location.pathname);}
-    }catch(_){}
+    _openCaseAt=(caseNum,tab,final)=>{_pendingCaseOpen={caseNum:String(caseNum||'').trim(),tab:tab||'main',final:final||null};
+      // נשמר גם ב-sessionStorage: אם האתר נטען מחדש לפני שהתיק נפתח (עדכון גרסה, התחברות) — הקישור לא הולך לאיבוד
+      try{sessionStorage.setItem('rrPendingCase',JSON.stringify({..._pendingCaseOpen,ts:Date.now()}));}catch(_){}
+      setView('managed');setCaseOpenTick(x=>x+1);};
+    // קישור ישיר לתיק: ?tik=5XXXX ("פתח תיק" בדף הכתיבה). עם sv/mh/ub/kr/src/sh — קישור "שווי סופי" מהאקסל:
+    // התיק נפתח ישר בשלב אישור השווי של דף הכתיבה, עם ארבעת המספרים ושם הגיליון. הפרמטרים מוסרים מהכתובת.
+    const handleDeepLink=(urlStr)=>{
+      try{
+        const q=new URL(urlStr,window.location.href).searchParams;
+        const dl=q.get('tik');
+        if(!dl||!/^5\d{4}$/.test(dl))return false;
+        const num=k=>{const v=String(q.get(k)||'').replace(/[^0-9.]/g,'');return v?String(Math.round(parseFloat(v))):'';};
+        const final=q.get('sv')!==null?{shovi:num('sv'),mahir:num('mh'),uluyot:num('ub'),karka:num('kr'),
+          makor:[String(q.get('sh')||'').trim().slice(0,60)||'גיליון לא זוהה',q.get('src')==='n'?'נטו':'ברוטו'].join(' · ')}:null;
+        _openCaseAt(dl,'main',final);
+        return true;
+      }catch(_){return false;}
+    };
+    if(handleDeepLink(window.location.href)){try{window.history.replaceState(null,'',window.location.pathname);}catch(_){}}
+    else{try{const sp=JSON.parse(sessionStorage.getItem('rrPendingCase')||'null');if(sp&&sp.caseNum&&Date.now()-sp.ts<10*60*1000)_openCaseAt(sp.caseNum,sp.tab,sp.final);else sessionStorage.removeItem('rrPendingCase');}catch(_){}}
+    // אפליקציה מותקנת: קישור מהאקסל מחזיר לחלון הקיים (launch_handler ב-manifest) והכתובת מגיעה לכאן במקום לטעון את האתר מחדש
+    try{if('launchQueue' in window)window.launchQueue.setConsumer(lp=>{if(lp&&lp.targetURL)handleDeepLink(lp.targetURL);});}catch(_){}
   },[]);
   React.useEffect(()=>{
     _goToProject=(caseNum)=>{
@@ -8718,7 +8788,7 @@ function App(){
         {view==='home'&&<DashboardView projects={projects} closedTasks={closedTasks} managed={managed} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
         {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managed} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
         {view==='clients'&&<ClientView projects={projects} managed={managed} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
-        {view==='managed'&&<ManagedView cases={managed} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject}/>}
+        {view==='managed'&&<ManagedView cases={managed} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject} caseOpenTick={caseOpenTick}/>}
         {view==='tasks'&&<TasksView projects={projects} closedTasks={closedTasks} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
         {view==='visit'&&<VisitFormView managed={managed} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
         {view==='reports'&&<ReportsView managed={managed} projects={projects}/>}
