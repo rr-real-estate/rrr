@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v174'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v175'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3681,14 +3681,13 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
         {step==='export'&&<div style={{flex:1,display:'flex',flexDirection:'column',minHeight:0}}>
           <div style={{display:'flex',gap:12,alignItems:'center',flexWrap:'wrap',padding:'8px 16px',background:'#fff',borderBottom:`1px solid ${LINE}`,flexShrink:0}}>
             <button onClick={()=>setStep('final')} style={{...btn(false),padding:'6px 14px',fontSize:12.5}}>→ חזרה לשווי</button>
-            <span style={{fontSize:12.5,color:'#6b5e50'}}>הערכים נשמרים במאגר עם טעינת הדף שלמטה. אם הוא לא נטען — <a href={exportUrl.replace('&embed=1','')} target="_blank" rel="noopener noreferrer" style={{color:GOLD3,fontWeight:600}}>לפתוח בלשונית נפרדת</a>.</span>
+            <span style={{fontSize:12.5,color:'#6b5e50'}}><a href={exportUrl.replace('&embed=1','')} target="_blank" rel="noopener noreferrer" style={{color:GOLD3,fontWeight:600}}>פתיחה בלשונית נפרדת</a></span>
           </div>
           <iframe key={exportUrl} src={exportUrl} title="ייצוא" style={{flex:1,border:'none',width:'100%',background:SAND}}/>
         </div>}
         {step==='final'&&<div style={{flex:1,overflowY:'auto',padding:isMobile?10:20}}>
           <div style={{...card,maxWidth:640,margin:'0 auto'}}>
             <div style={h2}>שווי סופי</div>
-            <div style={sub}>{final?'הערכים הגיעו מהאקסל — לבדוק, להשלים נתוני שיפוץ אם יש, ולהמשיך.':'הקלדה ידנית של הערכים. דרך המלך: קישור "שווי סופי" בריבוע הסיכום באקסל ממלא אותם לבד.'}</div>
             <div style={{marginBottom:14}}>
               <div style={{fontSize:12,color:'#8a6d1f',fontWeight:600,marginBottom:4}}>מקור השווי (נשמר במאגר)</div>
               <input value={fv.makor} onChange={e=>setFv(f=>({...f,makor:e.target.value}))} placeholder="למשל: עסקאות נטו דומות · נטו"
@@ -3697,7 +3696,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
             <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr',gap:12}}>
               {[['shovi','שווי'],['mahir','מימוש מהיר'],['uluyot','עלויות בנייה'],['karka','קרקע'],['hatzaa','הצעת שיפוץ'],['sium','שווי בסיום שיפוץ']].map(([k,l])=>(
                 <div key={k}>
-                  <div style={{fontSize:12,color:'#8a6d1f',fontWeight:600,marginBottom:4}}>{l}{(k==='hatzaa'||k==='sium')&&<span style={{fontWeight:400,color:'#8f8272'}}> · רק אם יש שיפוץ</span>}</div>
+                  <div style={{fontSize:12,color:'#8a6d1f',fontWeight:600,marginBottom:4}}>{l}</div>
                   <input value={money(fv[k])} inputMode="numeric" onChange={e=>setFv(f=>({...f,[k]:digits(e.target.value)}))}
                     style={{width:'100%',boxSizing:'border-box',padding:'9px 12px',borderRadius:9,border:`1px solid ${k==='shovi'?GOLD2:LINE}`,fontSize:17,fontWeight:k==='shovi'?700:500,fontFamily:'inherit',direction:'ltr',textAlign:'right',fontVariantNumeric:'tabular-nums'}}/>
                 </div>))}
@@ -3723,7 +3722,6 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
 
             <div style={card}>
               <div style={h2}>תיקים דומים שכבר הוערכו</div>
-              <div style={sub}>מגיליון "מאגר" — רק תיקים שכבר יש להם שווי. כל תיק מופיע בקבוצה הקרובה ביותר שלו, מהחדש לישן. "נטו" = שטח רשום.</div>
               {totalSimilar===0&&<div style={{fontSize:13.5,color:'#6b5e50',padding:'8px 0'}}>{me.street||me.gush?'לא נמצאו במאגר תיקים עם שווי באותו בניין, באותו רחוב או באותו גוש.':'אין לתיק כתובת או גוש — אי אפשר לחפש תיקים דומים.'}</div>}
               {groupTable('אותו בניין',[me.street,me.num].filter(Boolean).join(' '),groups.building)}
               {groupTable('אותו רחוב',me.street,groups.street)}
@@ -3732,7 +3730,6 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
 
             <div style={card}>
               <div style={h2}>האקסל של התיק</div>
-              <div style={sub}>הממוצע למ"ר משורת "ממוצע" שבכל גיליון, כפי שהוא שמור בקובץ{excel.updated?' (עודכן '+excel.updated+')':''}. "שווי לפי הממוצע" = הממוצע × שטח הנכס.</div>
               {excelNote&&<div style={{fontSize:13,color:'#9a3412',background:'#fff7ed',borderRadius:8,padding:'8px 12px',marginBottom:10}}>{excelNote}</div>}
               {excel.state==='ready'&&(excel.sheets||[]).length===0&&<div style={{fontSize:13,color:'#9a3412',background:'#fff7ed',borderRadius:8,padding:'8px 12px',marginBottom:10}}>בקובץ אין אף אחד משלושת הגיליונות המסוננים (מהרחוב / ברוטו דומות / נטו דומות) — ייתכן ששמותיהם שונו או שנמחקו.</div>}
               {(excel.sheets||[]).length>0&&<div style={{overflowX:'auto'}}>
@@ -3749,7 +3746,6 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
                     </tr>))}</tbody>
                 </table>
               </div>}
-              {excel.state==='ready'&&(excel.sheets||[]).length>0&&(excel.sheets||[]).length<3&&<div style={{fontSize:12,color:'#8f8272',marginTop:8}}>לא כל שלושת הגיליונות קיימים בקובץ — גיליון "ברוטו דומות" / "נטו דומות" נבנה רק כשיש שטח במאגר.</div>}
               <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginTop:14}}>
                 {!isMobile&&excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={()=>xlPath?openFolder(xlPath):alert('לא הוגדר נתיב בסיס לתיקיות — הגדרות ← חיבור לתיקיות במחשב')} title={xlPath} style={btn(true)}>פתח אקסל</button>}
                 {excel.state!=='missing'&&excel.state!=='nofolder'&&<button onClick={doRebuild} disabled={rebuild?.busy} style={{...btn(false),cursor:rebuild?.busy?'wait':'pointer'}}>
@@ -3757,11 +3753,6 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
                 <button onClick={()=>setStep('final')} title="מעבר לשלב השווי הסופי בלי קישור מהאקסל — הקלדה ידנית" style={btn(false)}>שווי סופי ←</button>
                 {rebuild&&!rebuild.busy&&<span style={{fontSize:12.5,color:rebuild.err?'#991b1b':'#166534'}}>{rebuild.text}</span>}
               </div>
-              {!isMobile&&<div style={{fontSize:12,color:'#8f8272',marginTop:10,lineHeight:1.7}}>
-                ההמשך: באקסל, מתחת לריבוע הסיכום של הגיליון שנבחר — "▶ סופי ברוטו" או "▶ סופי נטו". הקישור מחזיר לכאן עם ארבעת המספרים, ומכאן לכללים ול-Word.<br/>
-                בקובץ שנבנה לפני העדכון אין עדיין קישורים כאלה: "בנה מחדש" מוסיף אותם, או "שווי סופי ←" להקלדה ידנית. הגיליון "צור קובץ Word" ממשיך לעבוד כמו קודם.<br/>
-                אם במקום האקסל מופיעה הודעה שהתיקייה לא נמצאה — יש להוריד ולהפעיל פעם אחת את קובץ ההגדרה: הגדרות ← חיבור לתיקיות במחשב.
-              </div>}
             </div>
           </>}
         </div>
