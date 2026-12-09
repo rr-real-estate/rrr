@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v176'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v177'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -199,8 +199,16 @@ let _currentUserName='';
 // פירוק חותמת מהערה — פורמט: "טקסט (DD/MM/YYYY | שם)" או "טקסט (DD/MM)"
 function parseNoteStampOne(notes){
   const m=(notes||'').match(/^([\s\S]*?)\s*\((\d{1,2}\/\d{1,2}(?:\/\d{4})?)\s*(?:\|\s*([^)]*?))?\)\s*$/);
-  if(m)return{text:m[1].trim(),date:m[2].trim(),user:(m[3]||'').trim()};
-  return{text:(notes||'').trim(),date:'',user:''};
+  if(m)return{text:m[1].trim(),date:m[2].trim(),...noteUserOff(m[3])};
+  return{text:(notes||'').trim(),date:'',user:'',off:false};
+}
+// "לא רלוונטי" נשמר כחלק אחרון בחותמת: (DD/MM/YYYY | שם | לא רלוונטי)
+const NOTE_OFF='לא רלוונטי';
+function noteUserOff(u){
+  const parts=String(u||'').split('|').map(x=>x.trim()).filter(Boolean);
+  const off=parts.length>0&&parts[parts.length-1]===NOTE_OFF;
+  if(off)parts.pop();
+  return{user:parts.join(' | '),off};
 }
 
 // הערות נפרדות — כמה הערות באותו שדה, כל אחת עם חותמת משלה, שורה אחרי שורה:
@@ -213,7 +221,7 @@ function parseNoteEntries(notes){
   let last=0,m;
   while((m=re.exec(s))){
     const t=s.slice(last,m.index).trim();
-    if(t)out.push({text:t,date:m[1],user:(m[2]||'').trim()});
+    if(t)out.push({text:t,date:m[1],...noteUserOff(m[2])});
     last=re.lastIndex;
   }
   const rest=s.slice(last).trim();
@@ -222,16 +230,17 @@ function parseNoteEntries(notes){
 }
 function serializeNoteEntries(entries){
   return (entries||[]).filter(e=>e&&e.text&&e.text.trim())
-    .map(e=>e.text.trim()+(e.date?' ('+e.date+(e.user?' | '+e.user:'')+')':'')).join('\n');
+    .map(e=>{const d=e.date||(e.off?noteTodayStr():'');
+      return e.text.trim()+(d?' ('+d+(e.user?' | '+e.user:'')+(e.off?' | '+NOTE_OFF:'')+')':'');}).join('\n');
 }
 function noteTodayStr(){
   const d=new Date();
   return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear();
 }
 
-// תאימות: טקסט כל ההערות בלי חותמות + התאריך/שם של ההערה האחרונה
+// תאימות: טקסט ההערות הרלוונטיות בלי חותמות + התאריך/שם של האחרונה שבהן
 function parseNoteStamp(notes){
-  const es=parseNoteEntries(notes);
+  const es=parseNoteEntries(notes).filter(e=>!e.off);
   if(!es.length)return{text:'',date:'',user:''};
   const l=es[es.length-1];
   return{text:es.map(e=>e.text).join('\n'),date:l.date,user:l.user};
@@ -495,10 +504,10 @@ async function sendTaskEmails(prev,next,editorEmail){
   // תזכורות עצמיות למיכאל (כמו Apps Script)
   if(editorName==='מיכאל'){
     const reminderHtml=(msg)=>"<div dir='rtl' style='text-align:right;font-family:Arial'>"+msg+"</div>";
-    if(next.yossi&&next.yossi!==prev.yossi&&next.yossi.includes('לבדיקה')&&!(next.notes||'').includes('נכתב למעט')){
+    if(next.yossi&&next.yossi!==prev.yossi&&next.yossi.includes('לבדיקה')&&!parseNoteStamp(next.notes||'').text.includes('נכתב למעט')){
       api.sendEmail('mr@mrr.co.il','תזכורת תשלום - '+next.name,reminderHtml("רשמת 'לבדיקה' ליוסי. נא לעדכן תשלום.")).catch(()=>{});
     }
-    if(next.notes&&next.notes!==prev.notes&&next.notes.includes('נכתב למעט')){
+    if(next.notes&&parseNoteStamp(next.notes).text!==parseNoteStamp(prev.notes).text&&parseNoteStamp(next.notes).text.includes('נכתב למעט')){
       api.sendEmail('mr@mrr.co.il','תזכורת תשלום - '+next.name,reminderHtml("רשמת 'נכתב למעט' בהערות. נא לעדכן תשלום.")).catch(()=>{});
     }
   }
@@ -956,9 +965,16 @@ const CASE_SEARCH_KEYS=['caseNum','folder','client','city','street','houseNum','
 const PROJ_SEARCH_KEYS=['name','yossi','michael','feigi','notes','missingDocs','status'];
 function caseMatches(q,proj,cas){
   if(!q)return true;
-  const hit=v=>String(v||'').toLowerCase().includes(q);
-  return (proj&&PROJ_SEARCH_KEYS.some(k=>hit(proj[k])))||(cas&&CASE_SEARCH_KEYS.some(k=>hit(cas[k])));
+  // כמה מילים = כולן חייבות להתאים; "2188/2" = גוש 2188 וחלקה 2 בדיוק
+  return String(q).toLowerCase().split(/\s+/).filter(Boolean).every(w=>{
+    const gp=w.match(/^(\d+)\/(\d+)$/);
+    if(gp&&cas&&numHas(cas.block,gp[1])&&numHas(cas.parcel,gp[2]))return true;
+    const hit=v=>String(v||'').toLowerCase().includes(w);
+    return (proj&&PROJ_SEARCH_KEYS.some(k=>hit(proj[k])))||(cas&&CASE_SEARCH_KEYS.some(k=>hit(cas[k])));
+  });
 }
+// התאמה מדויקת של מספר בתוך שדה (גם כשבשדה כמה מספרים, למשל "206, 207")
+function numHas(field,n){n=String(n||'').trim();return !n||String(field||'').split(/\D+/).includes(n);}
 // מספר תיק של פרויקט — מהשם, ואם השם ריק/חסר מספר: מעמודה D (המזהה היציב)
 function projCaseNum(p){return ((String(p&&p.name||'').match(/\b(5\d{4})\b/)||[])[1])||(p&&p._caseNum)||'';}
 function parseProject(row,ri){
@@ -1642,7 +1658,7 @@ function RichEditor({value,onChange,onFocus,onBlur,style,placeholder,autoFocus})
 
 // ═══════════════ NOTES WIDGET ═══════════════════════════════════
 // הערה בודדת ברשימה — נחתמת מחדש (שם + תאריך) רק אם הטקסט שלה באמת השתנה; ריקון = מחיקה
-function NoteEntryEditor({entry,isLast,onCommit,style}){
+function NoteEntryEditor({entry,isLast,onCommit,onOff,style}){
   const diff=isLast?noteDaysDiff(entry.date):null;
   const overdue=diff!==null&&diff>7;
   const [localText,setLocalState]=React.useState(entry.text);
@@ -1662,12 +1678,14 @@ function NoteEntryEditor({entry,isLast,onCommit,style}){
         onFocus={()=>setFocused(true)}
         onBlur={handleBlur}
         style={{...style,borderColor:overdue?'#dc2626':undefined}}/>
-      {entry.date&&(
+      {(entry.date||onOff)&&(
         <div style={{display:'flex',gap:8,alignItems:'center',marginTop:4,fontSize:11,
           color:overdue?'#dc2626':'#9a8e84',fontWeight:overdue?700:400}}>
-          <span>{entry.date}</span>
+          {entry.date&&<span>{entry.date}</span>}
           {entry.user&&<span style={{color:overdue?'#dc2626':'#7a6a58'}}>· {entry.user}</span>}
           {overdue&&<span style={{background:'#fee2e2',color:'#dc2626',padding:'1px 7px',borderRadius:10,fontWeight:700}}>⚠️ {diff} ימים</span>}
+          {onOff&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={onOff}
+            style={{marginRight:'auto',background:'transparent',border:'none',color:'#9a8e84',fontSize:11,fontWeight:400,cursor:'pointer',padding:0,textDecoration:'underline'}}>לא רלוונטי</button>}
         </div>
       )}
     </div>
@@ -1686,14 +1704,35 @@ function NotesWidget({value,onChange,onBlur,style}){
     setDraft('');
     commit([...entries,{text:t,date:noteTodayStr(),user:_currentUserName||''}]);
   };
+  const [histOpen,setHistOpen]=React.useState(false);
+  const setOff=(i,off)=>commit(entries.map((x,j)=>j===i?{...x,off}:x));
+  const lastOn=entries.reduce((a,e,i)=>e.off?a:i,-1);
+  const offCount=entries.filter(e=>e.off).length;
   return(
     <div>
-      {entries.map((e,i)=>(
-        <NoteEntryEditor key={i} entry={e} isLast={i===entries.length-1} style={style}
+      {entries.map((e,i)=>e.off?null:(
+        <NoteEntryEditor key={i} entry={e} isLast={i===lastOn} style={style} onOff={()=>setOff(i,true)}
           onCommit={ne=>commit(ne?entries.map((x,j)=>j===i?ne:x):entries.filter((_,j)=>j!==i))}/>
       ))}
       <RichEditor value={draft} onChange={v=>setDraft(v)} onBlur={addDraft}
         placeholder={entries.length?'הוסף הערה…':'כתוב הערה…'} style={style}/>
+      {offCount>0&&(
+        <div style={{marginTop:8}}>
+          <button type="button" onClick={()=>setHistOpen(o=>!o)}
+            style={{background:'transparent',border:'none',color:'#7a6a58',fontSize:12,cursor:'pointer',padding:0}}>
+            {histOpen?'▾':'◂'} היסטוריה ({offCount})</button>
+          {histOpen&&entries.map((e,i)=>!e.off?null:(
+            <div key={i} style={{marginTop:6,padding:'6px 10px',background:'#f6f3ee',borderRadius:8,fontSize:12.5,color:'#8f8272'}}>
+              <div style={{whiteSpace:'pre-wrap'}}>{renderBold(e.text)}</div>
+              <div style={{display:'flex',gap:8,marginTop:3,fontSize:11,color:'#9a8e84'}}>
+                {e.date&&<span>{e.date}</span>}{e.user&&<span>· {e.user}</span>}
+                <button type="button" onClick={()=>setOff(i,false)}
+                  style={{marginRight:'auto',background:'transparent',border:'none',color:'#7a6a58',fontSize:11,cursor:'pointer',padding:0,textDecoration:'underline'}}>החזר לרלוונטי</button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -4860,7 +4899,7 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
             {h:'מיכאל',w:CW,r:(p)=><EC p={p} field='michael' displayNode={<Chk v={parseTaskStamp(p.michael).text}/>}/>},
             {h:'פייגי',w:CW,r:(p)=><EC p={p} field='feigi' displayNode={<Chk v={parseTaskStamp(p.feigi).text}/>}/>},
             {h:'יעד',w:CW,r:(p)=>{const d=p._dueD||p._expD;const ov=d&&d<today2;return<EC p={p} field='dueDate' displayNode={p.dueDate?<span style={{fontSize:12,color:ov?'#dc2626':'#6b5e50'}}>{p.dueDate}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>;}},
-            {h:'הערות',w:FW,r:(p)=><EC p={p} field='notes' displayNode={p.notes?<span style={{fontSize:11,color:'#6b5e50',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',display:'block'}} title={p.notes}>{p.notes}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>},
+            {h:'הערות',w:FW,r:(p)=><EC p={p} field='notes' displayNode={parseNoteStamp(p.notes).text?<span style={{fontSize:11,color:'#6b5e50',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',display:'block'}} title={parseNoteStamp(p.notes).text}>{parseNoteStamp(p.notes).text}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>},
           ]},
           {label:'מסמכים',cols:[
             {h:'שם תיק',w:NW,r:nameCell},
@@ -5062,7 +5101,7 @@ function ClientView({projects,onUpdate,user,managed,onUpdateCase,settings,onDele
             {h:'מיכאל',w:CW,r:(p)=><EC p={p} field='michael' displayNode={<Chk v={parseTaskStamp(p.michael).text}/>}/>},
             {h:'פייגי',w:CW,r:(p)=><EC p={p} field='feigi' displayNode={<Chk v={parseTaskStamp(p.feigi).text}/>}/>},
             {h:'יעד',w:CW,r:(p)=>{const d=p._dueD||p._expD;const ov=d&&d<today2;return<EC p={p} field='dueDate' displayNode={p.dueDate?<span style={{fontSize:12,color:ov?'#dc2626':'#6b5e50'}}>{p.dueDate}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>;}},
-            {h:'הערות',w:FW,r:(p)=><EC p={p} field='notes' displayNode={p.notes?<span style={{fontSize:11,color:'#6b5e50',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',display:'block'}} title={p.notes}>{p.notes}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>},
+            {h:'הערות',w:FW,r:(p)=><EC p={p} field='notes' displayNode={parseNoteStamp(p.notes).text?<span style={{fontSize:11,color:'#6b5e50',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',display:'block'}} title={parseNoteStamp(p.notes).text}>{parseNoteStamp(p.notes).text}</span>:<span style={{color:'#ccc',fontSize:11}}>—</span>}/>},
           ]},
           {label:'מסמכים',cols:[
             {h:'שם תיק',w:NW,r:nameCell},
@@ -5641,7 +5680,7 @@ function AddCaseModal({onClose,onAdd,cases}){
 // ═══════════════ MANAGED CASES VIEW ══════════════════════════════
 function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteCase,onDeleteProject,initialSearch,onSearchConsumed,isMobile,user,settings,onUpdate,caseOpenTick}){
   const [search,setSearch]=useState('');
-  const [filters,setFilters]=useState({status:'',bank:'',city:'',purpose:'',propType:'',advisor:''});
+  const [filters,setFilters]=useState({status:'',bank:'',city:'',purpose:'',propType:'',advisor:'',block:'',parcel:''});
   useEffect(()=>{
     if(initialSearch){setSearch(initialSearch);if(onSearchConsumed)onSearchConsumed();}
   },[initialSearch]);
@@ -5677,6 +5716,8 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
     if(filters.purpose)arr=arr.filter(c=>c.purpose===filters.purpose);
     if(filters.propType)arr=arr.filter(c=>c.propType===filters.propType);
     if(filters.advisor)arr=arr.filter(c=>c.advisor===filters.advisor);
+    if(filters.block)arr=arr.filter(c=>numHas(c.block,filters.block));
+    if(filters.parcel)arr=arr.filter(c=>numHas(c.parcel,filters.parcel));
     arr.sort((a,b)=>{
       let va=a[sortKey]||'', vb=b[sortKey]||'';
       if(sortKey==='caseNum'||sortKey==='fee'){va=Number(va)||0;vb=Number(vb)||0;return sortDir==='asc'?va-vb:vb-va;}
@@ -5767,7 +5808,10 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
         <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}>
           <SegGroup value={filters.status} onChange={v=>setF('status',v)}
             options={[['','הכל'],...MANAGED_STATUSES.map(s=>[s,s])]}/>
-          {anyFilter&&<button onClick={()=>{setSearch('');setFilters({status:'',bank:'',city:'',purpose:'',propType:'',advisor:''});}}
+          {[['block','גוש'],['parcel','חלקה']].map(([k,l])=>
+            <input key={k} value={filters[k]} onChange={e=>setF(k,e.target.value.replace(/\D/g,''))} placeholder={l} inputMode="numeric"
+              style={{...inp,width:74,padding:'6px 10px',fontSize:12.5}}/>)}
+          {anyFilter&&<button onClick={()=>{setSearch('');setFilters({status:'',bank:'',city:'',purpose:'',propType:'',advisor:'',block:'',parcel:''});}}
             style={{...inp,padding:'6px 12px',fontSize:12.5,background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,cursor:'pointer',marginRight:'auto'}}>נקה ×</button>}
         </div>
       </FloatBar>
