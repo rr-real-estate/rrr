@@ -384,7 +384,7 @@ const VISIT_FIELDS=[
   {k:'locationDescription',l:'תיאור מיקום',t:'enum',o:['מרכזי','שקט']},
   {sec:'מיקום ומבנה'},
   {k:'elevator',l:'מעלית',t:'enum',o:['יש','אין']},
-  {k:'floor',l:'קומה',t:'num'},
+  {k:'floor',l:'קומה',t:'floor'},
   {k:'numFloors',l:'מספר קומות',t:'num'},
   {k:'aptNum',l:'מספר דירה',t:'num'},
   {sec:'נוכחים בביקור'},
@@ -526,6 +526,8 @@ function App(){
     let inp;
     if(fl.t==='text') inp=<input value={v||''} onChange={e=>set(fl.k,e.target.value)} style={iS}/>;
     else if(fl.t==='num') inp=<input type="number" inputMode="decimal" value={v||''} onChange={e=>set(fl.k,e.target.value)} style={iS}/>;
+    // קומה — טקסט חופשי קצר, כדי לאפשר שני מפלסים (4+5, קרקע+1, 4+גג)
+    else if(fl.t==='floor') inp=<input type="text" value={v||''} onChange={e=>set(fl.k,e.target.value)} placeholder="למשל 3, או 4+5, קרקע+1, 4+גג" style={iS}/>;
     else if(fl.t==='long') inp=<textarea value={v||''} onChange={e=>set(fl.k,e.target.value)} rows={2} style={{...iS,resize:'vertical',lineHeight:1.5}}/>;
     else if(fl.t==='date') inp=<input type="date" value={toISO(v||'')} onChange={e=>set(fl.k,fromISO(e.target.value))} style={{...iS,cursor:'pointer'}}/>;
     else if(fl.k==='gushVerify'&&info&&info.photos) inp=<div>
