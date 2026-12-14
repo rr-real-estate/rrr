@@ -6642,365 +6642,348 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
   );
 }
 
+// ═══════════════ מסלול התיקים (לשונית בדוחות) ═══════════════════
+// כל תיק פתוח = שורה על מסלול של 6 שלבים לפי "סטטוס טיפול"; לחיצה על שורה פותחת כרטיס תיק לקריאה בלבד.
+const TRK_STAGES=['מסמכים','ביקור','לאחר ביקור','כתיבה','בדיקה','נשלח'];
+const TRK_ST={'ממתין לקבלת מסמכים':0,'נבדק - ממתין להשלמה':0,'נבדק - בטיפול משרד':0,'בשלבי תיאום ביקור':1,'תואם ביקור':1,'בבדיקה לאחר ביקור':2,'בכתיבה':3,'בבדיקה':4,'נשלח':5};
+const TRK_SUB={'ממתין לקבלת מסמכים':'ממתין ללקוח','נבדק - ממתין להשלמה':'ממתין להשלמה','נבדק - בטיפול משרד':'בטיפול משרד','בשלבי תיאום ביקור':'בתיאום','תואם ביקור':'תואם'};
+const TRK_CSS=`
+.trk{--ink:#14110d;--ivory:#fbf8f2;--line:#e9e0cd;--line2:#f1eadb;--gold:#d9af34;--gold2:#c49a28;--gold3:#4b3400;--pale:#f3e6c4;--mut:#9a8e84;--mut2:#6b5e50;--red:#b3401f}
+.trk-lead{font-size:15px;color:var(--mut2);margin:0 0 18px;line-height:1.6}.trk-lead b{color:var(--ink);font-weight:600}
+.trk-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:14px}
+.trk-chip{border:1px solid var(--line);background:#fff;border-radius:20px;padding:6px 14px;font-size:13px;color:var(--mut2);cursor:pointer}
+.trk-chip.on{background:var(--ink);color:var(--pale);border-color:var(--ink);font-weight:600}
+.trk-tools input{border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px;min-width:210px;background:#fff;outline:none;margin-inline-start:auto}
+.trk-board{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.trk-grid{display:grid;grid-template-columns:minmax(230px,1.25fr) repeat(6,minmax(76px,.5fr)) minmax(240px,1.45fr);align-items:center}
+.trk-head{background:var(--ivory);border-bottom:1px solid var(--line)}
+.trk-head>div{padding:14px 6px 12px;text-align:center}
+.trk-head .hl{font-size:11px;color:var(--mut);text-align:right;padding-right:22px}
+.trk-stg{border:none;background:none;cursor:pointer;width:100%;padding:0}
+.trk-stg .n{font-family:'Frank Ruhl Libre',serif;font-size:26px;font-weight:700;line-height:1;color:var(--ink)}
+.trk-stg .t{font-size:12px;color:var(--mut2);margin-top:5px;font-weight:500}
+.trk-stg.zero .n{color:#d6cdbd}.trk-stg.on .n{color:var(--gold2)}.trk-stg.on .t{color:var(--gold3);font-weight:700}
+.trk-row{border-bottom:1px solid var(--line2);cursor:pointer;transition:background .12s;min-height:62px}
+.trk-row:hover{background:#faf6ec}.trk-row:last-child{border-bottom:none}
+.trk-who{padding:11px 22px 11px 10px;min-width:0}
+.trk-who .a{font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trk-who .b{font-size:12px;color:var(--mut);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.trk-cell{position:relative;height:62px;display:flex;align-items:center;justify-content:center}
+.trk-cell:before{content:"";position:absolute;top:50%;right:0;left:0;height:2px;background:var(--line);transform:translateY(-50%)}
+.trk-cell.first:before{right:50%}.trk-cell.last:before{left:50%}
+.trk-cell.done:before{background:var(--gold)}
+.trk-cell.cur:before{background:linear-gradient(to left,var(--gold) 50%,var(--line) 50%)}
+.trk-cell.cur.first:before{background:var(--line)}.trk-cell.cur.last:before{background:var(--gold)}
+.trk-dot{position:relative;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid #d9cfbc}
+.done .trk-dot{background:var(--gold);border-color:var(--gold)}
+.cur .trk-dot{width:18px;height:18px;background:var(--ink);border:4px solid var(--gold);box-shadow:0 0 0 4px rgba(217,175,52,.18)}
+.hold .trk-cell:before{background:repeating-linear-gradient(to left,var(--line) 0 6px,transparent 6px 11px)}
+.hold .trk-dot{border-style:dashed}
+.trk-sub{position:absolute;top:calc(50% + 13px);font-size:10.5px;color:var(--gold3);white-space:nowrap;font-weight:600}
+.trk-now{padding:9px 14px 9px 22px;min-width:0;font-size:13px;line-height:1.45}
+.trk-now .p,.trk-card .p{display:inline-block;font-size:11px;font-weight:700;border-radius:6px;padding:1px 7px;margin-left:6px;background:var(--pale);color:var(--gold3)}
+.trk-now .x{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.trk-now .d{font-size:11px;color:var(--mut);margin-top:2px}
+.trk-late{color:var(--red);font-weight:600}
+.trk-foot{font-size:12px;color:var(--mut);margin-top:14px;line-height:1.7}
+.trk-ov{position:fixed;inset:0;background:rgba(20,17,13,.35);z-index:3000}
+.trk-card{position:fixed;top:0;bottom:0;left:0;width:min(520px,100%);background:var(--ivory);z-index:3001;overflow-y:auto;box-shadow:8px 0 40px rgba(0,0,0,.18);color:var(--ink)}
+.trk-ch{background:var(--ink);color:#fff;padding:22px 26px 20px;position:sticky;top:0;z-index:2}
+.trk-ch .k{font-size:12px;color:var(--gold);font-weight:600}
+.trk-ch h2{font-family:'Frank Ruhl Libre',serif;font-size:23px;margin:4px 0 2px;font-weight:700}
+.trk-ch .s{font-size:13px;color:#cfc6b6}
+.trk-ch .cl{position:absolute;left:16px;top:16px;background:none;border:none;color:#cfc6b6;font-size:22px;cursor:pointer;line-height:1}
+.trk-mini{display:flex;margin-top:16px}
+.trk-mini div{flex:1;text-align:center;font-size:10.5px;color:#8f8676;position:relative;padding-top:14px}
+.trk-mini div:before{content:"";position:absolute;top:4px;right:0;left:0;height:2px;background:#3a342b}
+.trk-mini div:after{content:"";position:absolute;top:1px;right:50%;margin-right:-4px;width:8px;height:8px;border-radius:50%;background:#3a342b}
+.trk-mini .d:before,.trk-mini .d:after{background:var(--gold)}
+.trk-mini .c{color:#fff;font-weight:600}.trk-mini .c:after{background:#fff;box-shadow:0 0 0 3px var(--gold)}
+.trk-mini .c:before{background:linear-gradient(to left,var(--gold) 50%,#3a342b 50%)}
+.trk-cb{padding:22px 26px 40px}
+.trk-story{font-size:15px;line-height:1.75;margin:0 0 22px}
+.trk-sec{font-size:11px;font-weight:700;color:var(--gold3);letter-spacing:.06em;margin:22px 0 10px;display:flex;align-items:center;gap:10px}
+.trk-sec:after{content:"";flex:1;height:1px;background:var(--line)}
+.trk-task{background:#fff;border:1px solid var(--line);border-radius:12px;padding:11px 14px;margin-bottom:8px;font-size:13.5px;line-height:1.5;white-space:pre-wrap}
+.trk-m{font-size:11px;color:var(--mut);margin-top:3px}
+.trk-note{border-right:3px solid var(--gold);padding:4px 12px;margin-bottom:8px;font-size:13.5px;line-height:1.55;white-space:pre-wrap}
+.trk-tl{position:relative;padding-right:20px}
+.trk-tl:before{content:"";position:absolute;right:4px;top:6px;bottom:6px;width:2px;background:var(--line)}
+.trk-ev{position:relative;margin-bottom:13px;font-size:13.5px;line-height:1.5}
+.trk-ev:before{content:"";position:absolute;right:-20px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--ivory);border:2px solid var(--gold)}
+.trk-more{border:none;background:none;color:var(--gold3);font-size:12.5px;font-weight:600;cursor:pointer;padding:0 20px 0 0}
+.trk-facts{display:grid;grid-template-columns:1fr 1fr;gap:10px 18px;font-size:13px}.trk-facts span{display:block;font-size:11px;color:var(--mut)}
+.trk-ck{display:flex;gap:6px;flex-wrap:wrap}
+.trk-ck i{font-style:normal;font-size:12px;border-radius:20px;padding:3px 11px;border:1px solid var(--line);background:#fff;color:var(--mut2)}
+.trk-ck i.ok{background:#eef4e6;border-color:#d5e3c2;color:#3d5a1c}
+@media(max-width:900px){.trk-grid{grid-template-columns:1fr}.trk-head,.trk-cell{display:none}.trk-now{padding:0 22px 12px 14px}.trk-who{padding-bottom:4px}.trk-tools input{min-width:0;flex:1}}
+`;
+function trkBuild(p){
+  const raw=p._raw||[];const r=i=>String(raw[i]==null?'':raw[i]).trim();
+  const clean=t=>String(t||'').replace(/⟪[^⟫]*⟫\s*/g,'').replace(/\*\*/g,'').trim();
+  const dOf=t=>{const m=String(t||'').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);return m?new Date(+m[3],+m[2]-1,+m[1]):null;};
+  const T=[];
+  ['yossi','michael','feigi'].forEach(k=>splitTasks(p[k]).forEach(t=>{if(/^⚠️/.test(t.line))return;T.push({who:k,text:clean(t.text),at:dOf(t.stamp),by:t.user||''});}));
+  T.sort((a,b)=>(a.at||0)-(b.at||0));
+  const H=String(p.taskHistory||'').split('\n').map(l=>l.trim()).filter(Boolean).map(parseHistoryLine)
+    .map(h=>({text:clean(h.text),to:h.assignee,by:h.registered.replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/,'').trim(),doneBy:h.done.replace(/\s*\d{1,2}\/\d{1,2}\/\d{4}.*$/,'').trim(),at:dOf(h.done)}))
+    .filter(h=>h.at).sort((a,b)=>b.at-a.at);
+  const N=String(p.notes||'').split('\n').map(l=>l.trim()).filter(Boolean).map(l=>{const m=l.match(/^([\s\S]*)\((\d{1,2}\/\d{1,2}\/\d{4})[^|)]*\|\s*([^)]+)\)\s*$/);return{text:clean(m?m[1]:l),at:m?dOf(m[2]):null,by:m?m[3].trim():''};});
+  const parts=String(p.name||'').split(' - ');
+  const city=r(M.city)||parts[0]||'',addr=[r(M.street),r(M.houseNum)].filter(Boolean).join(' ')||parts[1]||'';
+  const openD=dOf(r(M.openDate));
+  const all=[...T.map(t=>t.at),...H.map(h=>h.at),...N.map(n=>n.at),openD].filter(Boolean);
+  return{p,num:projCaseNum(p),stage:(p.status in TRK_ST)?TRK_ST[p.status]:-1,T,H,N,
+    title:[city,addr].filter(Boolean).join(' · ')||p.name,client:parts.length>=4?parts[parts.length-2]:r(M.client),
+    purpose:r(M.purpose),ptype:r(M.propType),city,bank:r(M.bank),advisor:r(M.advisor),open:r(M.openDate),openD,
+    last:all.length?new Date(Math.max(...all)):null,dueD:p._dueD||p._expD||null};
+}
+function CaseTrackTab({projects,managed}){
+  const [fStage,setFStage]=useState(null);
+  const [fP,setFP]=useState('');
+  const [q,setQ]=useState('');
+  const [openNum,setOpenNum]=useState(null);
+  const [allEv,setAllEv]=useState(false);
+  const today=useMemo(()=>{const d=new Date();d.setHours(0,0,0,0);return d;},[]);
+  const days=d=>Math.round((today-d)/864e5);
+  const ago=d=>{if(!d)return'';const n=days(d);return n<=0?'היום':n===1?'אתמול':n<14?`לפני ${n} ימים`:n<60?`לפני ${Math.round(n/7)} שבועות`:`לפני ${Math.round(n/30)} חודשים`;};
+  const sd=d=>d?`${d.getDate()}/${d.getMonth()+1}`:'';
+  const cases=useMemo(()=>(projects||[]).filter(p=>p.status&&projCaseNum(p)).map(trkBuild),[projects]);
+  const hit=(c,withStage)=>{
+    if(withStage&&fStage!==null&&c.stage!==fStage)return false;
+    if(fP&&!c.T.some(t=>t.who===fP))return false;
+    if(q.trim()&&![c.p.name,c.bank,c.purpose,c.num,c.advisor].join(' ').toLowerCase().includes(q.trim().toLowerCase()))return false;
+    return true;};
+  const base=cases.filter(c=>hit(c,false));
+  const cnt=i=>base.filter(c=>c.stage===i).length;
+  const list=cases.filter(c=>hit(c,true)).sort((a,b)=>(a.stage<0?99:a.stage)-(b.stage<0?99:b.stage)||(a.openD||0)-(b.openD||0));
+  const weekAgo=new Date(today.getTime()-7*864e5);
+  const opened=(managed||[]).filter(c=>{const d=parseDate(c.openDate);return d&&d>weekAgo;}).length;
+  const closed=(managed||[]).filter(c=>{const d=parseDate(c.closeDate);return c.status==='הסתיים'&&d&&d>weekAgo;}).length;
+  const moved=cases.filter(c=>c.last&&days(c.last)<=7).length;
+  const quiet=cases.filter(c=>c.stage>=0&&c.stage<5&&c.last&&days(c.last)>21).length;
+  const cur=openNum?cases.find(c=>c.num===openNum):null;
+  const noBank=b=>b&&b!=='לא לבנק'?b:'';
+  const story=c=>{
+    const v=c.p._visitD;const t=c.T[0];
+    return <React.Fragment>
+      {[c.ptype,c.city?'ב'+c.city:''].filter(Boolean).join(' ')||'תיק'}{c.purpose?', לצורך '+c.purpose:''}{noBank(c.bank)?` (${c.bank})`:''}.{' '}
+      {c.openD?`נפתח ${ago(c.openD)}${c.advisor?', דרך '+c.advisor:''}. `:''}
+      {v?(v>=today?`ביקור נקבע ל-${sd(v)}${c.p.visitHours?' בשעה '+c.p.visitHours:''}. `:`תאריך הביקור: ${sd(v)}. `):''}
+      {c.stage<0?'התיק כרגע בהמתנה. ':<React.Fragment>עכשיו בשלב <b>{TRK_STAGES[c.stage]}</b>{TRK_SUB[c.p.status]?` (${TRK_SUB[c.p.status]})`:''}. </React.Fragment>}
+      {c.p.missingDocs?`חסרים: ${String(c.p.missingDocs).replace(/,\s*$/,'')}. `:''}
+      {t?<React.Fragment>הצעד הבא אצל <b>{TASK_FIELD_NAME[t.who]}</b>.</React.Fragment>:'אין כרגע משימה פתוחה לאף אחד.'}
+    </React.Fragment>;};
+  return(
+    <div className="trk">
+      <style>{TRK_CSS}</style>
+      <p className="trk-lead"><b>{cases.length} תיקים פתוחים</b>. בשבוע האחרון נפתחו <b>{opened}</b>, נסגרו <b>{closed}</b>, וב-<b>{moved}</b> תיקים הייתה תנועה.
+        {quiet>0&&<React.Fragment> {quiet===1?<React.Fragment>ב<b>תיק אחד</b> שעוד לא נשלח</React.Fragment>:<React.Fragment>ב-<b>{quiet}</b> תיקים שעוד לא נשלחו</React.Fragment>} לא היה עדכון יותר משלושה שבועות.</React.Fragment>}</p>
+      <div className="trk-tools">
+        {[['','כולם'],['yossi','יוסי'],['michael','מיכאל'],['feigi','פייגי']].map(([k,l])=>
+          <button key={k} className={'trk-chip'+(fP===k?' on':'')} onClick={()=>setFP(k)}>{l}</button>)}
+        <input value={q} onChange={e=>setQ(e.target.value)} placeholder="חיפוש תיק, עיר, בנק…"/>
+      </div>
+      <div className="trk-board">
+        <div className="trk-grid trk-head">
+          <div className="hl">{base.length} תיקים</div>
+          {TRK_STAGES.map((s,i)=><div key={s}><button className={'trk-stg'+(fStage===i?' on':'')+(cnt(i)?'':' zero')} onClick={()=>setFStage(fStage===i?null:i)}><div className="n">{cnt(i)}</div><div className="t">{s}</div></button></div>)}
+          <div><button className={'trk-stg'+(fStage===-1?' on':'')} style={{textAlign:'right',paddingRight:22}} onClick={()=>setFStage(fStage===-1?null:-1)}><span className="t" style={{margin:0}}>בהמתנה: <b>{cnt(-1)}</b></span></button></div>
+        </div>
+        {list.length===0?<div style={{padding:40,textAlign:'center',color:'#9a8e84'}}>אין תיקים בסינון הזה</div>:list.map(c=>{
+          const t=(fP?c.T.filter(x=>x.who===fP):c.T)[0];
+          const inWork=c.stage>=0&&c.stage<5;const late=c.dueD&&c.dueD<today&&inWork;
+          return(
+            <div key={c.p._row} className={'trk-grid trk-row'+(c.stage<0?' hold':'')} onClick={()=>{setAllEv(false);setOpenNum(c.num);}}>
+              <div className="trk-who"><div className="a">{c.title}</div><div className="b">{[c.client,c.purpose,noBank(c.bank)].filter(Boolean).join(' · ')}</div></div>
+              {TRK_STAGES.map((s,i)=><div key={i} className={'trk-cell'+(i===0?' first':'')+(i===5?' last':'')+(c.stage>=0&&i<c.stage?' done':'')+(i===c.stage?' cur':'')}><span className="trk-dot"/>{i===c.stage&&TRK_SUB[c.p.status]&&<span className="trk-sub">{TRK_SUB[c.p.status]}</span>}</div>)}
+              <div className="trk-now">
+                {t?<div className="x"><span className="p">{TASK_FIELD_NAME[t.who]}</span>{t.text}</div>:<div style={{color:'#9a8e84'}}>אין משימה פתוחה</div>}
+                <div className="d">{c.last?'עדכון אחרון '+ago(c.last):''}{late?<React.Fragment> · <span className="trk-late">יעד {sd(c.dueD)} עבר</span></React.Fragment>:(c.dueD&&inWork?` · יעד ${sd(c.dueD)}`:'')}</div>
+              </div>
+            </div>);
+        })}
+      </div>
+      <div className="trk-foot">לחיצה על שלב בכותרת מסננת לפיו; לחיצה על תיק פותחת את הכרטיס שלו. הנקודה הגדולה מסמנת את השלב הנוכחי לפי "סטטוס טיפול".</div>
+      {cur&&<React.Fragment>
+        <div className="trk-ov" onClick={()=>setOpenNum(null)}/>
+        <aside className="trk-card">
+          <div className="trk-ch"><button className="cl" onClick={()=>setOpenNum(null)}>×</button><div className="k">תיק {cur.num}</div><h2>{cur.title}</h2><div className="s">{cur.client}</div>
+            <div className="trk-mini">{TRK_STAGES.map((s,i)=><div key={s} className={cur.stage>=0&&i<cur.stage?'d':i===cur.stage?'c':''}>{s}</div>)}</div></div>
+          <div className="trk-cb">
+            <p className="trk-story">{story(cur)}</p>
+            <div className="trk-sec">מה פתוח עכשיו</div>
+            {cur.T.length?cur.T.map((t,i)=><div key={i} className="trk-task"><b>{TASK_FIELD_NAME[t.who]}:</b> {t.text}<div className="trk-m">{t.by?'נרשם ע״י '+t.by:''}{t.at?' · '+ago(t.at):''}</div></div>):<div className="trk-task" style={{color:'#9a8e84'}}>אין משימות פתוחות</div>}
+            {cur.N.length>0&&<React.Fragment><div className="trk-sec">הערות</div>{cur.N.map((n,i)=><div key={i} className="trk-note">{n.text}{n.at&&<div className="trk-m">{n.by} · {ago(n.at)}</div>}</div>)}</React.Fragment>}
+            <div className="trk-sec">מה קרה עד עכשיו</div>
+            {cur.H.length?<React.Fragment><div className="trk-tl">{(allEv?cur.H:cur.H.slice(0,5)).map((h,i)=><div key={i} className="trk-ev">{h.text}<div className="trk-m">{h.doneBy||h.to} · {sd(h.at)}/{h.at.getFullYear()}{h.by&&h.by!=='—'&&h.by!==h.doneBy?' · ביקש/ה '+h.by:''}</div></div>)}</div>
+              {!allEv&&cur.H.length>5&&<button className="trk-more" onClick={()=>setAllEv(true)}>עוד {cur.H.length-5} אירועים קודמים</button>}</React.Fragment>:<div style={{color:'#9a8e84',fontSize:13}}>עוד לא נרשמה פעילות</div>}
+            <div className="trk-sec">הכנות</div>
+            <div className="trk-ck">{[['מסמכים',cur.p.docs],['תיק בניין',cur.p.buildingFile],['עסקאות',cur.p.transactions],['דף ביקור',cur.p.visitSheet]].map(([l,v])=><i key={l} className={v==='בוצע'?'ok':''}>{v==='בוצע'?'✓ ':''}{l}{v&&v!=='בוצע'?': '+v:''}</i>)}</div>
+            <div className="trk-sec">פרטים</div>
+            <div className="trk-facts">{[['מטרה',cur.purpose],['סוג נכס',cur.ptype],['בנק',cur.bank],['יועץ',cur.advisor],['נפתח',cur.open],['תאריך יעד',cur.p.dueDate||cur.p.expected]].filter(f=>f[1]).map(f=><div key={f[0]}><span>{f[0]}</span>{f[1]}</div>)}</div>
+          </div>
+        </aside>
+      </React.Fragment>}
+    </div>);
+}
+
 // ═══════════════ REPORTS VIEW ════════════════════════════════════
 function ReportsView({managed,projects}){
-  const [tab,setTab]=useState('summary');
-  const [search,setSearch]=useState('');
-  const [statusFilter,setStatusFilter]=useState('');
-  const [sortKey,setSortKey]=useState('caseNum');
-  const [sortDir,setSortDir]=useState('desc');
+  const [tab,setTab]=useState('track');
+  const [period,setPeriod]=useState('12m');
+  const now=new Date();const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+  const PERIODS=[{id:'month',label:'החודש'},{id:'3m',label:'3 חודשים'},{id:'12m',label:'12 חודשים'},{id:'all',label:'הכול'}];
+  const periodStart=period==='month'?new Date(now.getFullYear(),now.getMonth(),1):period==='3m'?new Date(now.getFullYear(),now.getMonth()-3,now.getDate()):period==='12m'?new Date(now.getFullYear(),now.getMonth()-12,now.getDate()):null;
+  const inPeriod=d=>!!d&&(!periodStart||d>=periodStart);
+  const cases=useMemo(()=>(managed||[]).filter(c=>c.caseNum).map(c=>({...c,_o:parseDate(c.openDate),_c:parseDate(c.closeDate)})),[managed]);
+  const median=a=>{if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);const m=Math.floor(s.length/2);return s.length%2?s[m]:Math.round((s[m-1]+s[m])/2);};
 
-  const parseNum=v=>{if(!v)return 0;const n=parseFloat(String(v).replace(/[^0-9.]/g,''));return isNaN(n)?0:n;};
+  // ── תנועה בתקופה
+  const openedP=cases.filter(c=>inPeriod(c._o));
+  const closedP=cases.filter(c=>c.status==='הסתיים'&&inPeriod(c._c));
+  const canceledP=openedP.filter(c=>c.status==='בוטל');
+  const openNow=cases.filter(c=>c.status==='בביצוע'||c.status==='ממתין');
 
-  // Financial stats
-  const withFee=managed.filter(c=>parseNum(c.fee)>0);
-  const totalFee=withFee.reduce((s,c)=>s+parseNum(c.fee),0);
-  const completedCases=managed.filter(c=>c.status==='הסתיים');
-  const completedFee=completedCases.reduce((s,c)=>s+parseNum(c.fee),0);
-  const activeCases=managed.filter(c=>c.status==='בביצוע');
-  const activeFee=activeCases.reduce((s,c)=>s+parseNum(c.fee),0);
-  const pendingCases=managed.filter(c=>c.status==='ממתין');
-  const pendingFee=pendingCases.reduce((s,c)=>s+parseNum(c.fee),0);
-  const canceledCases=managed.filter(c=>c.status==='בוטל');
+  // ── 12 חודשים אחרונים; החודש הנוכחי חלקי
+  const mKey=d=>d?`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`:null;
+  const months=Array.from({length:12},(_,i)=>{const d=new Date(now.getFullYear(),now.getMonth()-11+i,1);return{key:mKey(d),label:d.toLocaleDateString('he-IL',{month:'short',year:'2-digit'})};});
+  const monthly=months.map(m=>({...m,count:cases.filter(c=>mKey(c._o)===m.key).length}));
+  const maxMonth=Math.max(...monthly.map(m=>m.count),1);
+  const dom=now.getDate();
+  const prev5=monthly.slice(-6,-1);
+  const thisMonth=monthly[monthly.length-1].count;
+  const avgFull=prev5.length?Math.round(prev5.reduce((s,m)=>s+m.count,0)/prev5.length):0;
+  // השוואה הוגנת לחודש שעוד לא נגמר: מול מה שנפתח עד אותו יום בחודש, בממוצע 5 החודשים הקודמים
+  const avgToDate=prev5.length?Math.round(prev5.reduce((s,m)=>s+cases.filter(c=>mKey(c._o)===m.key&&c._o.getDate()<=dom).length,0)/prev5.length):0;
+  const trend=thisMonth>avgToDate?'↑':thisMonth<avgToDate?'↓':'=';
 
-  // Monthly (last 12 months)
-  const monthKey=s=>{if(!s)return null;const m=s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?`${m[3]}-${m[2].padStart(2,'0')}`:null;};
-  const now=new Date();
-  const months=Array.from({length:12},(_,i)=>{
-    const d=new Date(now.getFullYear(),now.getMonth()-11+i,1);
-    return{key:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}`,label:d.toLocaleDateString('he-IL',{month:'short',year:'2-digit'})};
-  });
-  const monthlyData=months.map(m=>({...m,count:managed.filter(c=>monthKey(c.openDate)===m.key).length,fee:managed.filter(c=>monthKey(c.openDate)===m.key).reduce((s,c)=>s+parseNum(c.fee),0)}));
-  const maxMonthCount=Math.max(...monthlyData.map(m=>m.count),1);
+  // ── זמני עיבוד: תיקים שנסגרו בתקופה
+  const MIN_GROUP=5;
+  const withDays=closedP.filter(c=>c._o&&c._c).map(c=>({...c,_d:Math.round((c._c-c._o)/86400000)}));
+  const validDays=withDays.filter(c=>c._d>0);
+  const badDates=withDays.filter(c=>c._d<=0);
+  const allD=validDays.map(c=>c._d);
+  const longest=validDays.reduce((a,c)=>!a||c._d>a._d?c:a,null);
+  const avgDays=allD.length?Math.round(allD.reduce((s,d)=>s+d,0)/allD.length):0;
+  const byPurposeDays=(()=>{const map={};validDays.forEach(c=>{const k=c.purpose||'';(map[k]=map[k]||[]).push(c._d);});
+    const big=Object.entries(map).filter(([k,a])=>k&&a.length>=MIN_GROUP).map(([k,a])=>({k,n:a.length,med:median(a),min:Math.min(...a),max:Math.max(...a)})).sort((a,b)=>b.med-a.med);
+    const rest=Object.entries(map).filter(([k,a])=>!k||a.length<MIN_GROUP).flatMap(([,a])=>a);
+    return{big,rest};})();
+  const maxMed=Math.max(...byPurposeDays.big.map(g=>g.med),1);
 
-  // Group helpers
-  const groupBy=(arr,key)=>{
-    const map={};
-    arr.forEach(c=>{const k=c[key]||'—';if(!map[k])map[k]={count:0,fee:0};map[k].count++;map[k].fee+=parseNum(c.fee);});
-    return Object.entries(map).sort((a,b)=>b[1].count-a[1].count);
-  };
-  const bankStats=groupBy(managed,'bank').slice(0,10);
-  const cityStats=groupBy(managed,'city').slice(0,10);
-  const purposeStats=groupBy(managed,'purpose').slice(0,8);
-  const maxBar=Math.max(...[...bankStats,...cityStats].map(([,v])=>v.count),1);
+  // ── פילוח תיקים שנפתחו בתקופה: 10 הגדולים + "אחר"; "לא צוין" תמיד בסוף
+  const breakdown=(key,top)=>{const map={};openedP.forEach(c=>{const k=String(c[key]||'').trim();map[k]=(map[k]||0)+1;});
+    const named=Object.entries(map).filter(([k])=>k).sort((a,b)=>b[1]-a[1]);
+    const rows=named.slice(0,top).map(([k,n])=>({k,n}));
+    const other=named.slice(top).reduce((s,[,n])=>s+n,0);
+    if(other)rows.push({k:`אחר (${named.length-top})`,n:other,muted:true});
+    if(map[''])rows.push({k:'לא צוין',n:map[''],muted:true});
+    return rows;};
 
-  // Filtered table
-  const filtered=useMemo(()=>{
-    let arr=[...managed];
-    const q=search.toLowerCase();
-    if(q)arr=arr.filter(c=>[c.caseNum,c.client,c.city,c.bank,c.folder,c.purpose].some(v=>String(v||'').toLowerCase().includes(q)));
-    if(statusFilter)arr=arr.filter(c=>c.status===statusFilter);
-    arr.sort((a,b)=>{
-      let va=a[sortKey]||'',vb=b[sortKey]||'';
-      if(sortKey==='caseNum'||sortKey==='fee'){va=Number(va)||0;vb=Number(vb)||0;return sortDir==='asc'?va-vb:vb-va;}
-      return sortDir==='asc'?String(va).localeCompare(String(vb),'he'):String(vb).localeCompare(String(va),'he');
-    });
-    return arr;
-  },[managed,search,statusFilter,sortKey,sortDir]);
-  const toggleSort=k=>{if(sortKey===k){setSortDir(d=>d==='asc'?'desc':'asc');}else{setSortKey(k);setSortDir('asc');}};
-
-  const STATUS_C={'הסתיים':{bg:'#dcfce7',fg:'#166534',bar:'#22c55e'},'בביצוע':{bg:'#fdf8ee',fg:'#4b3400',bar:GOLD},'ממתין':{bg:'#ffedd5',fg:'#9a3412',bar:'#f97316'},'בוטל':{bg:'#fee2e2',fg:'#991b1b',bar:'#ef4444'}};
-
-  // ── Insights: pipeline funnel
-  const pipelineData=STATUS_ORDER.map(s=>({status:s,count:projects.filter(p=>p.status===s).length,meta:STATUS_META[s]})).filter(s=>s.count>0);
-  const maxPipeCount=Math.max(...pipelineData.map(s=>s.count),1);
-
-  // ── Insights: time analysis
-  const parseHED=v=>{if(!v)return null;const m=v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);if(m)return new Date(+m[3],+m[2]-1,+m[1]);const m2=v.match(/^(\d{4})-(\d{2})-(\d{2})$/);if(m2)return new Date(+m2[1],+m2[2]-1,+m2[3]);return null;};
-  const closedWithDates=completedCases.filter(c=>parseHED(c.openDate)&&parseHED(c.closeDate)&&parseHED(c.closeDate)>parseHED(c.openDate));
-  const caseDays=c=>{const d=Math.round((parseHED(c.closeDate)-parseHED(c.openDate))/86400000);return(d>0&&d<=1000)?d:null;};
-  const allDays=closedWithDates.map(caseDays).filter(Boolean);
-  const overallAvgDays=allDays.length?Math.round(allDays.reduce((s,d)=>s+d,0)/allDays.length):0;
-  const purposeTimeMap={};
-  closedWithDates.forEach(c=>{const d=caseDays(c);if(!d)return;const p=c.purpose||'—';if(!purposeTimeMap[p])purposeTimeMap[p]=[];purposeTimeMap[p].push(d);});
-  const purposeAvg=Object.entries(purposeTimeMap).map(([p,days])=>({purpose:p,avg:Math.round(days.reduce((s,d)=>s+d,0)/days.length),count:days.length,min:Math.min(...days),max:Math.max(...days)})).sort((a,b)=>b.avg-a.avg).slice(0,10);
-  const maxAvgDays=Math.max(...purposeAvg.map(p=>p.avg),1);
-
-  // ── Insights: deadline timeline
-  const todayD=new Date();todayD.setHours(0,0,0,0);
-  const upcomingProjs=(projects||[]).filter(p=>!CLIENT_STATUSES.includes(p.status)&&(p._dueD||p._expD)).map(p=>{const d=p._dueD||p._expD;return{...p,_dl:Math.round((d-todayD)/86400000)};}).sort((a,b)=>a._dl-b._dl).slice(0,20);
-
-  const tabBtns=[{id:'summary',label:'סיכום'},{id:'insights',label:'תובנות'},{id:'stats',label:'ניתוח'}];
-  const inp={padding:'8px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:13,background:'#fff',outline:'none'};
+  const tabBtns=[{id:'track',label:'מסלול התיקים'},{id:'analysis',label:'ניתוח'}];
   const sec={background:'#fff',borderRadius:14,padding:'20px 22px',border:`1px solid ${LINE}`,marginBottom:16};
-  const KpiCard=({icon,label,value,sub})=>(
-    <div style={{background:'#fff',borderRadius:14,padding:'20px 22px',flex:1,minWidth:155,border:'1px solid #ede8e0',boxShadow:'0 1px 3px rgba(0,0,0,0.05)',position:'relative',overflow:'hidden'}}>
+  const secT=(icon,t,sub)=><div style={{marginBottom:16}}>
+    <div style={{fontSize:14,fontWeight:600,color:GOLD3,display:'flex',alignItems:'center',gap:8}}><Icon name={icon} size={16} color={GOLD3}/>{t}</div>
+    {sub&&<div style={{fontSize:12,color:'#9a8e84',marginTop:4}}>{sub}</div>}</div>;
+  const Kpi=({label,value,sub})=>(
+    <div style={{background:'#fff',borderRadius:14,padding:'18px 20px',flex:1,minWidth:150,border:'1px solid #ede8e0',position:'relative',overflow:'hidden'}}>
       <div style={{position:'absolute',top:0,right:0,width:40,height:2.5,background:GOLD,borderRadius:'0 14px 0 14px'}}/>
-      <Icon name={icon} size={21} color="#2b2620" stroke={1.6} style={{marginBottom:10}}/>
-      <div style={{fontSize:28,fontWeight:600,color:'#1a1510',lineHeight:1,letterSpacing:'-0.02em'}}>{value}</div>
+      <div style={{fontSize:28,fontWeight:600,color:'#1a1510',lineHeight:1}}>{value}</div>
       <div style={{fontSize:12,color:'#6b5e50',marginTop:7,fontWeight:600}}>{label}</div>
       {sub&&<div style={{fontSize:11,color:'#9a8e84',marginTop:3}}>{sub}</div>}
-    </div>
-  );
+    </div>);
+  const Bars=({rows,color})=>{const mx=Math.max(...rows.map(r=>r.n),1);const tot=rows.reduce((s,r)=>s+r.n,0);
+    return rows.length===0?<div style={{color:'#9a8e84',fontSize:13}}>אין תיקים בתקופה</div>:rows.map(r=>(
+      <div key={r.k} style={{marginBottom:10}}>
+        <div style={{display:'flex',justifyContent:'space-between',fontSize:13,marginBottom:4,color:r.muted?'#9a8e84':'#1a1510'}}>
+          <span style={{overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}} title={r.k}>{r.k}</span>
+          <span style={{flexShrink:0,marginRight:10}}><b style={{fontWeight:600}}>{r.n}</b> <span style={{fontSize:11,color:'#9a8e84'}}>{tot?Math.round(r.n/tot*100):0}%</span></span>
+        </div>
+        <div style={{height:6,background:'#f0ebe3',borderRadius:3,overflow:'hidden'}}><div style={{height:'100%',width:`${r.n/mx*100}%`,background:r.muted?'#d6cdbd':color,borderRadius:3}}/></div>
+      </div>));};
+  const periodLabel=PERIODS.find(p=>p.id===period).label;
+  const numStat=(v,l,color)=><div style={{textAlign:'center'}}><div style={{fontSize:22,fontWeight:500,color:color||GOLD3}}>{v}</div><div style={{fontSize:11,color:'#9a8e84'}}>{l}</div></div>;
+  const vline=<div style={{height:36,width:1,background:'#ede8e0'}}/>;
 
   return(
     <div className="page" style={{padding:PAGE_PAD(false)}}>
-      <PageHero flat title="דוחות" subtitle={`${managed.length} תיקים במסד הנתונים`}/>
-
-      {/* Sub-tabs */}
+      <PageHero flat title="דוחות" subtitle={`${cases.length} תיקים במסד הנתונים`}/>
       <div style={{display:'flex',gap:4,marginBottom:24,background:'#fff',borderRadius:12,padding:4,border:`1px solid ${LINE}`,width:'fit-content'}}>
         {tabBtns.map(t=>(
-          <button key={t.id} onClick={()=>setTab(t.id)} style={{padding:'8px 18px',borderRadius:9,border:'none',background:tab===t.id?INK:'transparent',color:tab===t.id?GOLD_PALE:'#6b5e50',fontWeight:tab===t.id?600:400,cursor:'pointer',fontSize:13,fontFamily:'inherit',transition:'all 0.15s'}}>{t.label}</button>
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{padding:'8px 18px',borderRadius:9,border:'none',background:tab===t.id?INK:'transparent',color:tab===t.id?GOLD_PALE:'#6b5e50',fontWeight:tab===t.id?600:400,cursor:'pointer',fontSize:13}}>{t.label}</button>
         ))}
       </div>
 
-      {/* ── SUMMARY ── */}
-      {tab==='summary'&&<div>
-        <div style={{display:'flex',gap:14,marginBottom:20,flexWrap:'wrap'}}>
-          <KpiCard icon="archive" label="סה״כ תיקים" value={managed.length}/>
-          <KpiCard icon="checkCircle" label="הסתיים" value={completedCases.length} sub={`${managed.length>0?Math.round(completedCases.length/managed.length*100):0}%`}/>
-          <KpiCard icon="refresh" label="בביצוע" value={activeCases.length} sub={`${managed.length>0?Math.round(activeCases.length/managed.length*100):0}%`}/>
-          <KpiCard icon="hourglass" label="ממתין" value={pendingCases.length} sub={`${managed.length>0?Math.round(pendingCases.length/managed.length*100):0}%`}/>
-          <KpiCard icon="x" label="בוטל" value={canceledCases.length} sub={`${managed.length>0?Math.round(canceledCases.length/managed.length*100):0}%`}/>
+      {/* ── מסלול התיקים: המצב עכשיו ── */}
+      {tab==='track'&&<CaseTrackTab projects={projects} managed={managed}/>}
+
+      {/* ── ניתוח: מבט אחורה ── */}
+      {tab==='analysis'&&<div>
+        <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap',marginBottom:16}}>
+          <span style={{fontSize:12,color:'#6b5e50'}}>תקופה:</span>
+          {PERIODS.map(p=>(
+            <button key={p.id} onClick={()=>setPeriod(p.id)} style={{padding:'6px 14px',borderRadius:20,border:`1px solid ${period===p.id?INK:LINE}`,background:period===p.id?INK:'#fff',color:period===p.id?GOLD_PALE:'#6b5e50',fontWeight:period===p.id?600:400,cursor:'pointer',fontSize:13}}>{p.label}</button>
+          ))}
         </div>
 
-        {/* Monthly bar chart */}
+        <div style={{display:'flex',gap:14,marginBottom:16,flexWrap:'wrap'}}>
+          <Kpi label="נפתחו בתקופה" value={openedP.length}/>
+          <Kpi label="נסגרו בתקופה" value={closedP.length}/>
+          <Kpi label="בוטלו" value={canceledP.length} sub="מתוך אלה שנפתחו בתקופה"/>
+          <Kpi label="פתוחים כרגע" value={openNow.length} sub="בלי קשר לתקופה"/>
+        </div>
+
         <div style={sec}>
-          <div style={{fontSize:14,fontWeight:600,color:GOLD3,marginBottom:16,display:'flex',alignItems:'center',gap:8,letterSpacing:'0.01em'}}><Icon name="calendar" size={16} color={GOLD3}/>פתיחת תיקים — 12 חודשים אחרונים</div>
-          <div style={{display:'flex',alignItems:'flex-end',gap:5,height:110}}>
-            {monthlyData.map(m=>(
+          {secT('calendar','פתיחת תיקים — 12 חודשים אחרונים','העמודה המקווקוות היא החודש הנוכחי, שעוד לא נגמר')}
+          <div style={{display:'flex',alignItems:'flex-end',gap:5,height:120}}>
+            {monthly.map((m,i)=>{const cur=i===monthly.length-1;return(
               <div key={m.key} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:3}}>
-                {m.count>0&&<div style={{fontSize:10,color:'#9a8e84',fontWeight:500}}>{m.count}</div>}
-                <div style={{width:'100%',background:m.count>0?GOLD:'#e8e3da',borderRadius:'4px 4px 0 0',height:`${Math.max(3,m.count/maxMonthCount*85)}px`,transition:'height 0.4s'}}/>
-                <div style={{fontSize:9,color:'#9a8e84',textAlign:'center',lineHeight:1.2,whiteSpace:'nowrap'}}>{m.label}</div>
-              </div>
-            ))}
+                <div style={{fontSize:11,color:'#6b5e50',fontWeight:600}}>{m.count||''}</div>
+                <div style={{width:'100%',borderRadius:'4px 4px 0 0',height:`${Math.max(3,m.count/maxMonth*85)}px`,
+                  background:cur?`repeating-linear-gradient(135deg,${GOLD} 0 5px,${GOLD_PALE} 5px 10px)`:(m.count>0?GOLD:'#e8e3da')}}/>
+                <div style={{fontSize:10,color:cur?GOLD3:'#9a8e84',fontWeight:cur?700:400,whiteSpace:'nowrap'}}>{cur?'עד היום':m.label}</div>
+              </div>);})}
+          </div>
+          <div style={{marginTop:18,padding:'14px 16px',background:'#faf8f4',borderRadius:10,border:'1px solid #ede8e0',display:'flex',gap:24,alignItems:'center',flexWrap:'wrap'}}>
+            {numStat(`${trend} ${thisMonth}`,'נפתחו החודש, עד היום',thisMonth>=avgToDate?'#059669':'#d97706')}
+            {vline}
+            {numStat(avgToDate,`ממוצע עד ה-${dom} בחודש · ${prev5.length} חודשים קודמים`)}
+            {vline}
+            {numStat(avgFull,'ממוצע חודש מלא','#6b5e50')}
           </div>
         </div>
 
-        {/* Status breakdown */}
         <div style={sec}>
-          <div style={{fontSize:14,fontWeight:600,color:GOLD3,marginBottom:16,display:'flex',alignItems:'center',gap:8,letterSpacing:'0.01em'}}><Icon name="users" size={16} color={GOLD3}/>ביצועי צוות — פרויקטים פעילים</div>
-          {(()=>{
-            const teamData=[
-              {name:'יוסי',color:'#1a1510',icon:'👤'},
-              {name:'מיכאל',color:GOLD3,icon:'👤'},
-              {name:'פייגי',color:'#7a6a58',icon:'👤'},
-            ].map(t=>{
-              const teamCases=managed.filter(c=>c.michael===t.name||c.folder?.includes(t.name));
-              const done=managed.filter(c=>c.status==='הסתיים'&&(c.michael===t.name||c.folder?.includes(t.name))).length;
-              const active=managed.filter(c=>c.status==='בביצוע'&&(c.michael===t.name||c.folder?.includes(t.name))).length;
-              return{...t,total:teamCases.length,done,active,pct:teamCases.length>0?Math.round(done/teamCases.length*100):0};
-            });
-            const maxTotal=Math.max(...teamData.map(t=>t.total),1);
-            // Also: monthly open rate (last 6 months)
-            const recentMonths=monthlyData.slice(-6);
-            const avgPerMonth=recentMonths.length?Math.round(recentMonths.reduce((s,m)=>s+m.count,0)/recentMonths.length):0;
-            const thisMonth=recentMonths[recentMonths.length-1]?.count||0;
-            const trend=thisMonth>avgPerMonth?'↑':'↓';
-            const trendColor=thisMonth>=avgPerMonth?'#059669':'#d97706';
-            return(
-              <div>
-                {teamData.map(t=>(
-                  <div key={t.name} style={{marginBottom:16}}>
-                    <div style={{display:'flex',justifyContent:'space-between',marginBottom:6,fontSize:13,alignItems:'center'}}>
-                      <span style={{fontWeight:500,color:t.color}}>{t.name}</span>
-                      <div style={{display:'flex',gap:14,fontSize:12}}>
-                        <span style={{background:'#f0ebe3',borderRadius:10,padding:'2px 8px',color:'#6b5e50'}}>{t.total} תיקים</span>
-                        <span style={{background:'#dcfce7',borderRadius:10,padding:'2px 8px',color:'#166534'}}>✓ {t.done} הסתיים</span>
-                        <span style={{background:'#fdf8ee',borderRadius:10,padding:'2px 8px',color:GOLD3}}>{t.active} פעיל</span>
-                        <span style={{fontWeight:500,color:t.color}}>{t.pct}%</span>
-                      </div>
-                    </div>
-                    <div style={{height:10,background:'#f0ebe3',borderRadius:5,overflow:'hidden',position:'relative'}}>
-                      <div style={{height:'100%',width:`${t.total/maxTotal*100}%`,background:`${t.color}33`,borderRadius:5,position:'absolute'}}/>
-                      <div style={{height:'100%',width:`${t.done/maxTotal*100}%`,background:t.color,borderRadius:5,position:'absolute',transition:'width 0.6s'}}/>
-                    </div>
-                  </div>
-                ))}
-                <div style={{marginTop:20,padding:'14px 16px',background:'#faf8f4',borderRadius:10,border:'1px solid #ede8e0',display:'flex',gap:24,alignItems:'center'}}>
-                  <div style={{textAlign:'center'}}>
-                    <div style={{fontSize:22,fontWeight:500,color:trendColor}}>{trend} {thisMonth}</div>
-                    <div style={{fontSize:11,color:'#9a8e84'}}>תיקים החודש</div>
-                  </div>
-                  <div style={{height:36,width:1,background:'#ede8e0'}}/>
-                  <div style={{textAlign:'center'}}>
-                    <div style={{fontSize:22,fontWeight:500,color:GOLD3}}>{avgPerMonth}</div>
-                    <div style={{fontSize:11,color:'#9a8e84'}}>ממוצע 6 חודשים</div>
-                  </div>
-                  <div style={{height:36,width:1,background:'#ede8e0'}}/>
-                  <div style={{flex:1}}>
-                    <div style={{display:'flex',gap:3,alignItems:'flex-end',height:32}}>
-                      {recentMonths.map(m=>(
-                        <div key={m.key} style={{flex:1,display:'flex',flexDirection:'column',alignItems:'center',gap:1}}>
-                          <div style={{width:'100%',background:m.count>=avgPerMonth?GOLD:'#e0d8cc',borderRadius:'3px 3px 0 0',height:`${Math.max(3,m.count/Math.max(...recentMonths.map(x=>x.count),1)*26)}px`}}/>
-                          <div style={{fontSize:8,color:'#9a8e84'}}>{m.label.split(' ')[0]}</div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            );
-          })()}
-        </div>
-      </div>}
-
-      {/* ── INSIGHTS ── */}
-      {tab==='insights'&&<div>
-
-        {/* 1. משפך שלבי עבודה */}
-        <div style={sec}>
-          <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:3}}>מיפוי שלבי עבודה</div>
-          <div style={{fontSize:12,color:'#9a8e84',marginBottom:16}}>כמה תיקים נמצאים בכל שלב כרגע — פרויקטים בביצוע</div>
-          {pipelineData.length===0
-            ?<div style={{color:'#9a8e84',padding:'20px 0',textAlign:'center',fontSize:13}}>אין תיקים פעילים</div>
-            :pipelineData.map(({status,count,meta})=>(
-              <div key={status} style={{marginBottom:10}}>
-                <div style={{display:'flex',justifyContent:'space-between',marginBottom:4,alignItems:'center'}}>
-                  <div style={{display:'flex',alignItems:'center',gap:8}}>
-                    <div style={{width:9,height:9,borderRadius:'50%',background:meta.dot,flexShrink:0}}/>
-                    <span style={{fontSize:12,fontWeight:500,color:meta.fg,background:meta.bg,borderRadius:6,padding:'2px 9px'}}>{status}</span>
-                  </div>
-                  <span style={{fontWeight:700,color:count>=5?'#dc2626':GOLD3,fontSize:13}}>{count}</span>
-                </div>
-                <div style={{height:7,background:'#f0ebe3',borderRadius:4,overflow:'hidden'}}>
-                  <div style={{height:'100%',width:`${count/maxPipeCount*100}%`,background:meta.dot,borderRadius:4,transition:'width 0.5s ease'}}/>
-                </div>
-              </div>
-            ))
-          }
-          {pipelineData.length>0&&(
-            <div style={{marginTop:14,padding:'10px 14px',background:'#faf8f4',borderRadius:9,border:'1px solid #ede8e0',display:'flex',gap:20,fontSize:12,flexWrap:'wrap'}}>
-              <span style={{color:'#6b5e50'}}>פעילים: <strong style={{color:GOLD3}}>{projects.filter(p=>!CLIENT_STATUSES.includes(p.status)).length}</strong></span>
-              <span style={{color:'#6b5e50'}}>ממתין ללקוח: <strong style={{color:GOLD3}}>{projects.filter(p=>CLIENT_STATUSES.includes(p.status)).length}</strong></span>
-              {pipelineData.find(s=>s.count===maxPipeCount)&&<span style={{color:'#6b5e50'}}>השלב הצפוף: <strong style={{color:'#dc2626'}}>{pipelineData.find(s=>s.count===maxPipeCount).status}</strong></span>}
+          {secT('hourglass','זמן מפתיחה עד סגירה',`${validDays.length} תיקים שנסגרו בתקופה (${periodLabel})`)}
+          {validDays.length===0?<div style={{color:'#9a8e84',fontSize:13}}>אין תיקים שנסגרו בתקופה</div>:<div>
+            <div style={{display:'flex',gap:24,alignItems:'center',flexWrap:'wrap',marginBottom:18}}>
+              {numStat(`${median(allD)} ימים`,'חציון — התיק הטיפוסי','#1a1510')}
+              {vline}
+              {numStat(`${avgDays} ימים`,'ממוצע (מושפע מתיקים חריגים)','#6b5e50')}
+              {vline}
+              {longest&&<div style={{flex:1,minWidth:200}}><div style={{fontSize:13,color:'#1a1510'}}><b style={{fontWeight:600}}>{longest._d} ימים</b> — הארוך ביותר</div><div style={{fontSize:12,color:'#9a8e84',marginTop:2}}>{longest.folder||longest.caseNum}</div></div>}
             </div>
-          )}
+            {byPurposeDays.big.length>0&&<div>
+              <div style={{fontSize:12,color:'#6b5e50',fontWeight:600,marginBottom:10}}>חציון לפי מטרת העבודה (מטרות עם {MIN_GROUP} תיקים ומעלה)</div>
+              {byPurposeDays.big.map(g=>(
+                <div key={g.k} style={{marginBottom:10}}>
+                  <div style={{display:'flex',justifyContent:'space-between',fontSize:13,marginBottom:4}}>
+                    <span>{g.k}</span>
+                    <span style={{flexShrink:0,marginRight:10}}><b style={{fontWeight:600}}>{g.med} ימים</b> <span style={{fontSize:11,color:'#9a8e84'}}>{g.n} תיקים · {g.min}–{g.max}</span></span>
+                  </div>
+                  <div style={{height:6,background:'#f0ebe3',borderRadius:3,overflow:'hidden'}}><div style={{height:'100%',width:`${g.med/maxMed*100}%`,background:GOLD,borderRadius:3}}/></div>
+                </div>))}
+              {byPurposeDays.rest.length>0&&<div style={{fontSize:12,color:'#9a8e84',marginTop:8}}>עוד {byPurposeDays.rest.length} תיקים במטרות עם פחות מ-{MIN_GROUP} תיקים: חציון {median(byPurposeDays.rest)} ימים.</div>}
+            </div>}
+            {badDates.length>0&&<div style={{fontSize:12,color:'#b3401f',marginTop:12}}>לא נכללו {badDates.length} תיקים שבהם תאריך הסגירה שווה או קודם לתאריך הפתיחה: {badDates.map(c=>c.caseNum).join(', ')}.</div>}
+          </div>}
         </div>
 
-        {/* 2. ניתוח זמני עיבוד */}
-        <div style={sec}>
-          <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:3}}>זמני עיבוד — ממוצע ימים לסגירת תיק</div>
-          <div style={{fontSize:12,color:'#9a8e84',marginBottom:16}}>מבוסס על {closedWithDates.length} תיקים שהסתיימו עם תאריכי פתיחה וסגירה</div>
-          {closedWithDates.length===0
-            ?<div style={{color:'#9a8e84',padding:'20px 0',textAlign:'center',fontSize:13}}>אין מספיק נתונים — נדרשים תיקים עם תאריך פתיחה וסגירה</div>
-            :<div>
-              <div style={{display:'flex',gap:12,marginBottom:18,flexWrap:'wrap'}}>
-                {[
-                  {label:'ממוצע כולל',value:overallAvgDays,unit:'ימים',bg:'#faf8f4',border:'#ede8e0',fg:'#1a1510'},
-                  {label:'מהיר ביותר',value:allDays.length?Math.min(...allDays):0,unit:'ימים',bg:'#faf8f4',border:'#ede8e0',fg:'#166534'},
-                  {label:'ארוך ביותר',value:allDays.length?Math.max(...allDays):0,unit:'ימים',bg:'#faf8f4',border:'#ede8e0',fg:'#b45309'},
-                  {label:'תיקים שנותחו',value:closedWithDates.length,unit:'',bg:'#faf8f4',border:'#ede8e0',fg:'#1a1510'},
-                ].map(({label,value,unit,bg,border,fg})=>(
-                  <div key={label} style={{flex:1,minWidth:110,background:bg,borderRadius:10,padding:'14px 16px',textAlign:'center',border:`1px solid ${border}`}}>
-                    <div style={{fontSize:24,fontWeight:500,color:fg}}>{value}{unit&&<span style={{fontSize:13}}> {unit}</span>}</div>
-                    <div style={{fontSize:11,color:'#9a8e84',marginTop:3}}>{label}</div>
-                  </div>
-                ))}
-              </div>
-              {purposeAvg.length>0&&<div>
-                <div style={{fontSize:12,fontWeight:600,color:'#6b5e50',marginBottom:10}}>לפי סוג עבודה:</div>
-                {purposeAvg.map(({purpose,avg,count,min,max})=>(
-                  <div key={purpose} style={{marginBottom:9}}>
-                    <div style={{display:'flex',justifyContent:'space-between',marginBottom:3,fontSize:12,alignItems:'center'}}>
-                      <span style={{color:'#3a2a00',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:'55%'}} title={purpose}>{purpose==='—'?'לא צוין':purpose}</span>
-                      <div style={{display:'flex',gap:10,flexShrink:0,alignItems:'center'}}>
-                        <span style={{fontSize:11,color:'#9a8e84'}}>{count} תיקים</span>
-                        <span style={{fontSize:11,color:'#b0a090'}}>({min}–{max})</span>
-                        <span style={{fontWeight:600,color:avg>overallAvgDays?'#8a6d1f':GOLD3,minWidth:52,textAlign:'left'}}>{avg} יום</span>
-                      </div>
-                    </div>
-                    <div style={{height:6,background:'#f0ebe3',borderRadius:3,overflow:'hidden'}}>
-                      <div style={{height:'100%',width:`${avg/maxAvgDays*100}%`,background:avg>overallAvgDays?GOLD2:GOLD,borderRadius:3,transition:'width 0.5s ease'}}/>
-                    </div>
-                  </div>
-                ))}
-              </div>}
-            </div>
-          }
-        </div>
-
-        {/* 3. ציר דדליינים */}
-        <div style={{...sec,marginBottom:0}}>
-          <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:3}}>ציר דדליינים — פרויקטים פעילים</div>
-          <div style={{fontSize:12,color:'#9a8e84',marginBottom:16}}>20 הקרובים ביותר לפי תאריך יעד</div>
-          {upcomingProjs.length===0
-            ?<div style={{color:'#9a8e84',padding:'20px 0',textAlign:'center',fontSize:13}}>אין פרויקטים עם תאריך יעד מוגדר</div>
-            :<div>
-              {upcomingProjs.map(p=>{
-                const ov=p._dl<0,tod=p._dl===0,sn=p._dl>0&&p._dl<=7;
-                const fg=ov?'#c0392b':tod?'#b45309':sn?'#8a6d1f':'#4b3400';
-                const bg=ov?'#fdf2f2':tod?'#fdf6ee':sn?'#faf6ee':'#faf8f4';
-                const bar=ov?'#c0392b':GOLD;
-                const lbl=ov?`${Math.abs(p._dl)} ימים באיחור`:tod?'היום':sn?`בעוד ${p._dl} ימים`:p._dl<=60?`בעוד ${p._dl} ימים`:`בעוד ${Math.round(p._dl/30)} חודשים`;
-                return(
-                  <div key={p._row} style={{display:'flex',alignItems:'center',gap:12,marginBottom:7,padding:'10px 14px',borderRadius:10,background:bg,border:`1px solid ${bar}25`}}>
-                    <div style={{width:4,height:36,borderRadius:2,background:bar,flexShrink:0}}/>
-                    <div style={{flex:1,minWidth:0}}>
-                      <div style={{fontSize:13,fontWeight:600,color:'#1a1510',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{p.name}</div>
-                      <div style={{fontSize:11,color:'#9a8e84',marginTop:1}}>{p.status}</div>
-                    </div>
-                    <span style={{fontSize:11,fontWeight:600,color:fg,background:`${bar}18`,borderRadius:12,padding:'3px 11px',border:`1px solid ${bar}44`,whiteSpace:'nowrap',flexShrink:0}}>{lbl}</span>
-                  </div>
-                );
-              })}
-            </div>
-          }
-        </div>
-
-      </div>}
-
-      {/* Stats */}
-      {tab==='stats'&&<div>
-        <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:16,marginBottom:16}}>
-          <div style={sec}>
-            <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:16}}>לפי בנק (top 10)</div>
-            {bankStats.length===0?<div style={{color:'#9a8e84',textAlign:'center',padding:'16px 0',fontSize:13}}>אין נתוני בנק</div>:bankStats.map(([bank,{count,fee}])=>(
-              <div key={bank} style={{marginBottom:10}}>
-                <div style={{display:'flex',justifyContent:'space-between',marginBottom:3,fontSize:12}}>
-                  <span style={{fontWeight:600,color:'#1a1510',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',maxWidth:'58%'}}>{bank==='—'?'לא צוין':bank}</span>
-                  <div style={{display:'flex',gap:10,flexShrink:0}}>
-                    <span style={{color:'#6b5e50'}}>{count}</span>
-
-                  </div>
-                </div>
-                <div style={{height:6,background:'#f0ebe3',borderRadius:3,overflow:'hidden'}}>
-                  <div style={{height:'100%',width:`${count/maxBar*100}%`,background:GOLD,borderRadius:3}}/>
-                </div>
-              </div>
-            ))}
-          </div>
-          <div style={sec}>
-            <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:16}}>לפי עיר (top 10)</div>
-            {cityStats.length===0?<div style={{color:'#9a8e84',textAlign:'center',padding:'16px 0',fontSize:13}}>אין נתוני עיר</div>:cityStats.map(([city,{count,fee}])=>(
-              <div key={city} style={{marginBottom:10}}>
-                <div style={{display:'flex',justifyContent:'space-between',marginBottom:3,fontSize:12}}>
-                  <span style={{fontWeight:600,color:'#1a1510'}}>{city==='—'?'לא צוין':city}</span>
-                  <div style={{display:'flex',gap:10}}>
-                    <span style={{color:'#6b5e50'}}>{count}</span>
-
-                  </div>
-                </div>
-                <div style={{height:6,background:'#f0ebe3',borderRadius:3,overflow:'hidden'}}>
-                  <div style={{height:'100%',width:`${count/maxBar*100}%`,background:GOLD3,borderRadius:3}}/>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div style={{...sec,marginBottom:0}}>
-          <div style={{fontSize:14,fontWeight:500,color:GOLD3,marginBottom:16}}>לפי מטרת עבודה</div>
-          <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))',gap:10}}>
-            {purposeStats.map(([purpose,{count,fee}])=>{
-              const pct=managed.length>0?Math.round(count/managed.length*100):0;
-              return(
-                <div key={purpose} style={{background:'#faf8f4',borderRadius:10,padding:'12px 14px',border:'1px solid #ede8e0'}}>
-                  <div style={{display:'flex',justifyContent:'space-between',marginBottom:6}}>
-                    <span style={{fontSize:12,fontWeight:500,color:'#1a1510',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap',flex:1,marginLeft:8}} title={purpose}>{purpose==='—'?'לא צוין':purpose}</span>
-                    <span style={{fontSize:13,fontWeight:500,color:GOLD3,flexShrink:0}}>{count}</span>
-                  </div>
-                  <div style={{height:5,background:'#e0d8cc',borderRadius:3,overflow:'hidden',marginBottom:5}}>
-                    <div style={{height:'100%',width:`${pct}%`,background:GOLD,borderRadius:3}}/>
-                  </div>
-                  <div style={{display:'flex',justifyContent:'space-between',fontSize:11,color:'#9a8e84'}}>
-                    <span>{pct}% מהתיקים</span>
-
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:16}}>
+          <div style={{...sec,marginBottom:0}}>{secT('archive','לפי בנק',`תיקים שנפתחו בתקופה (${periodLabel})`)}<Bars rows={breakdown('bank',10)} color={GOLD}/></div>
+          <div style={{...sec,marginBottom:0}}>{secT('building','לפי עיר',`תיקים שנפתחו בתקופה (${periodLabel})`)}<Bars rows={breakdown('city',10)} color={GOLD3}/></div>
+          <div style={{...sec,marginBottom:0}}>{secT('checkCircle','לפי מטרת העבודה',`תיקים שנפתחו בתקופה (${periodLabel})`)}<Bars rows={breakdown('purpose',10)} color={GOLD2}/></div>
         </div>
       </div>}
     </div>
