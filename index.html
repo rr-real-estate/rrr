@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v177'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v179'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -778,6 +778,58 @@ async function sendMissingDocsEmailFn(upd,prev,managedCases){
     });
     alert('✅ מייל חוסרים נשלח ל: '+recipient);
   }catch(e){alert('❌ שגיאה בשליחת מייל חוסרים: '+e.message);}
+}
+
+// ── מיילי ביקור: עדכון ללקוח וליועץ על תיאום / שינוי / ביטול / ביצוע ביקור, והודעה למזכירה ──
+// נשלחים מהשרת (Apps Script, visitMail) מ-office@yrr.co.il — לא מתיבת המשתמש המחובר. עדכון ללקוח מחייב token.
+async function postVisitMail(payload){
+  const r=await fetch(APPS_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body:JSON.stringify({type:'visitMail',token:api.token||'',...payload})});
+  return r.json();
+}
+// כתובות המייל התקינות של היועץ ושל הלקוח בתיק (בלי כפילויות)
+function caseMailRecipients(cas){
+  const ok=v=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(v);
+  return [...new Set([cas&&cas.advisorEmail,cas&&cas.email].map(v=>String(v||'').trim().toLowerCase()).filter(ok))];
+}
+// שליחה בפועל + הודעת תוצאה. השרת מחליט אם זה "תואם" או "עדכון מועד", ומדלג על עדכון זהה / ביטול שלא קדם לו עדכון.
+async function sendVisitMailAndReport(payload){
+  try{
+    const j=await postVisitMail(payload);
+    if(j&&j.success&&j.sent)alert('✅ עדכון הביקור נשלח ל: '+payload.recipients.join(', '));
+    else if(j&&j.skipped==='same')alert('עדכון זהה (אותו תאריך ואותן שעות) כבר נשלח — לא נשלח שוב.');
+    else if(j&&j.skipped==='notNotified')alert('לא נשלח מייל ביטול — לא נשלח קודם עדכון על הביקור הזה.');
+    else alert('❌ עדכון הביקור לא נשלח: '+((j&&j.error)||'שגיאה לא ידועה'));
+  }catch(e){alert('❌ שגיאה בשליחת עדכון הביקור: '+e.message);}
+}
+// תיאום: הסטטוס הפך ל"תואם ביקור" (עם תאריך) · שינוי: התאריך/השעות השתנו בסטטוס הזה ·
+// ביטול: התאריך נמחק או שהסטטוס חזר ל"בשלבי תיאום ביקור". רק לביקור שמועדו היום או בעתיד, ותמיד אחרי חלון אישור.
+async function sendVisitUpdateEmailFn(upd,prev,managedCases){
+  const ST='תואם ביקור',p=prev||{};
+  const has=x=>!!String((x&&x.visitDate)||'').trim();
+  const nowSched=upd.status===ST&&has(upd),wasSched=p.status===ST&&has(p);
+  let kind='';
+  if(nowSched&&!wasSched)kind='scheduled';
+  else if(nowSched&&wasSched&&(upd.visitDate!==p.visitDate||(upd.visitHours||'')!==(p.visitHours||'')))kind='changed';
+  else if(wasSched&&!nowSched&&(!has(upd)||upd.status==='בשלבי תיאום ביקור'))kind='cancelled';
+  if(!kind)return;
+  const src=kind==='cancelled'?p:upd;
+  const d=parseDate(src.visitDate),t0=new Date();t0.setHours(0,0,0,0);
+  if(!d||d<t0)return;                                   // ביקור שמועדו עבר — לא מעדכנים
+  const match=(managedCases||[]).find(c=>c.folder&&c.folder.trim()===String(upd.name||'').trim());
+  const recipients=caseMailRecipients(match);
+  if(!recipients.length){
+    if(kind==='scheduled')alert('לא נמצא מייל ללקוח/יועץ בתיק "'+upd.name+'" — עדכון על תיאום הביקור לא נשלח');
+    return;
+  }
+  const head=kind==='scheduled'?'תואם ביקור בתיק:':kind==='changed'?'מועד הביקור השתנה בתיק:':'הביקור בוטל בתיק:';
+  const ok=window.confirm(head+'\n"'+upd.name+'"\n\n'
+    +'תאריך: '+src.visitDate+'\nשעות: '+(String(src.visitHours||'').trim()||'לא צוינו')+'\n\n'
+    +'יישלח עדכון ל: '+recipients.join(', ')+'\nמאת: office@yrr.co.il\n\nהאם לשלוח?');
+  if(!ok)return;
+  await sendVisitMailAndReport({kind,caseNum:projCaseNum(upd),caseName:upd.name,recipients,
+    date:src.visitDate,hours:String(src.visitHours||'').trim(),
+    contact:String(src.visitName||'').trim()?String(src.visitName).trim()+(String(src.visitRole||'').trim()?' ('+String(src.visitRole).trim()+')':''):''});
 }
 
 // Per-column checklist options (matching Google Sheets validation exactly)
@@ -4805,6 +4857,7 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
     if(finalUpd.status!==prev.status&&managed)syncStatusToManaged(managed,finalUpd.name,finalUpd.status,onUpdateCase).catch(()=>{});
     if(managed)sendMissingDocsEmailFn(finalUpd,prev,managed).catch(()=>{});
     syncVisitCalendar(prev,finalUpd);
+    if(managed)sendVisitUpdateEmailFn(finalUpd,prev,managed).catch(()=>{});
     // בכתיבה — הפעלת אוטומציית שמאות (טריגר: שינוי סטטוס לבכתיבה בעמודה G)
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
@@ -5032,6 +5085,7 @@ function ClientView({projects,onUpdate,user,managed,onUpdateCase,settings,onDele
     if(finalUpd.status!==prev.status&&managed)syncStatusToManaged(managed,finalUpd.name,finalUpd.status,onUpdateCase).catch(()=>{});
     if(managed)sendMissingDocsEmailFn(finalUpd,prev,managed).catch(()=>{});
     syncVisitCalendar(prev,finalUpd);
+    if(managed)sendVisitUpdateEmailFn(finalUpd,prev,managed).catch(()=>{});
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
       if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum})}).catch(()=>{});
@@ -5912,6 +5966,7 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
           if(upd.status!==prev.status)syncStatusToManaged(cases,upd.name,upd.status,onUpdateCase).catch(()=>{});
           sendMissingDocsEmailFn(upd,prev,cases).catch(()=>{});
           syncVisitCalendar(prev,upd);
+          sendVisitUpdateEmailFn(upd,prev,cases).catch(()=>{});
           if(upd.status==='בכתיבה'&&prev.status!=='בכתיבה'){const tk=(upd.name.match(/\b(5\d{4})\b/)||[])[1];if(tk)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum:tk})}).catch(()=>{});}
         };
         return <ProjectDetailPanel project={proj} initialTab={initTab} writeFinal={writeFinal} onClose={()=>{setSelected(null);setInitTab(null);setWriteFinal(null);}} onSave={handleSaveWork}
@@ -7588,7 +7643,7 @@ const VISIT_FIELDS=[
   {k:'locationDescription',l:'תיאור מיקום',t:'enum',o:['מרכזי','שקט']},
   {sec:'מיקום ומבנה'},
   {k:'elevator',l:'מעלית',t:'enum',o:['יש','אין']},
-  {k:'floor',l:'קומה',t:'num'},
+  {k:'floor',l:'קומה',t:'floor'},
   {k:'numFloors',l:'מספר קומות',t:'num'},
   {k:'aptNum',l:'מספר דירה',t:'num'},
   {sec:'נוכחים בביקור'},
@@ -8114,6 +8169,8 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       {matchedCase&&['הסתיים','בוטל'].includes(String(matchedCase.status||'').trim())&&<div style={{fontSize:13,color:'#991b1b',marginTop:6,fontWeight:700,background:'#fee2e2',border:'1px solid #fca5a5',borderRadius:8,padding:'6px 10px'}}>⛔ שים לב: התיק הזה {matchedCase.status} — ודא שזה התיק הנכון</div>}</div>;
     else if(fl.t==='text') inp=<input value={v||''} onChange={e=>set(fl.k,e.target.value)} style={iS}/>;
     else if(fl.t==='num') inp=<input type="number" inputMode="decimal" value={v||''} onChange={e=>set(fl.k,e.target.value)} style={iS}/>;
+    // קומה — טקסט חופשי קצר, כדי לאפשר שני מפלסים (4+5, קרקע+1, 4+גג)
+    else if(fl.t==='floor') inp=<input type="text" value={v||''} onChange={e=>set(fl.k,e.target.value)} placeholder="למשל 3, או 4+5, קרקע+1, 4+גג" style={iS}/>;
     else if(fl.t==='long') inp=<textarea value={v||''} onChange={e=>set(fl.k,e.target.value)} rows={2} style={{...iS,resize:'vertical',lineHeight:1.5}}/>;
     else if(fl.t==='date') inp=<input type="date" value={toISO(v||'')} onChange={e=>set(fl.k,fromISO(e.target.value))} style={{...iS,cursor:'pointer'}}/>;
     else if(fl.t==='check') inp=<div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center'}}><button type="button" onClick={()=>set(fl.k,!v)} style={{border:`1.5px solid ${v?'#16a34a':'#ddd0bb'}`,background:v?'#f0fdf4':'#fff',color:v?'#15803d':'#6b5e50',borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:8}}>{v?'✓ בוצע':'סמן כבוצע'}</button>{fl.k==='gushVerify'&&<GovmapHereButton/>}</div>;
@@ -8195,12 +8252,24 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   };
 
   // מייל למזכירה על ביקור פנימי — כותרת: שם התיק המלא; גוף: תאריך ושם השמאי
+  // נשלח מהשרת (מ-office@yrr.co.il); אם השרת לא זמין — נפילה לשליחה מתיבת המשתמש כמו קודם.
+  // אחריו: עדכון "בוצע ביקור" ללקוח וליועץ — אחרי חלון אישור.
   const sendVisitEmail=async()=>{
+    const subj=(matchedCase&&matchedCase.folder)||(f.caseNum||'ביקור בנכס');
+    const appr=f.appraiser==='אחר'?(f.appraiserName||''):(f.appraiser||'');
     try{
-      const subj=(matchedCase&&matchedCase.folder)||(f.caseNum||'ביקור בנכס');
-      const appr=f.appraiser==='אחר'?(f.appraiserName||''):(f.appraiser||'');
-      await api.sendEmail('office@yrr.co.il', subj,
+      let sent=false;
+      try{const j=await postVisitMail({kind:'secretary',caseName:subj,caseNum:f.caseNum||'',date:f.visitDate||'',appraiser:appr});sent=!!(j&&j.sent);}catch(_){}
+      if(!sent)await api.sendEmail('office@yrr.co.il', subj,
         'בוצע ביקור בנכס.<br><br>תיק: '+subj+'<br>תאריך ביקור: '+(f.visitDate||'')+'<br>שמאי מבקר: '+appr);
+    }catch(_){}
+    try{
+      const recipients=caseMailRecipients(matchedCase);
+      if(!matchedCase||!matchedCase.folder||!f.visitDate||!recipients.length)return;
+      const ok=window.confirm('הביקור נשמר בתיק:\n"'+matchedCase.folder+'"\n\nתאריך ביקור: '+f.visitDate+'\n\n'
+        +'יישלח עדכון "בוצע ביקור" ל: '+recipients.join(', ')+'\nמאת: office@yrr.co.il\n\nהאם לשלוח?');
+      if(!ok)return;
+      await sendVisitMailAndReport({kind:'done',caseNum:String(f.caseNum||'').trim(),caseName:matchedCase.folder,recipients,date:f.visitDate});
     }catch(_){}
   };
   const save=async()=>{
