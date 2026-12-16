@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v183'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v184'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -165,6 +165,8 @@ const WORK_LAST_COL=52;  // BA (0-based)
 // כך ששינוי סטטוס (מהאתר, מהגיליון או מסקריפט) מאפס את העדיפות מעצמו. נכתבת בתא נפרד, לא כחלק מבלוק Z–BA.
 const PRIORITY_COL=53;   // BB (0-based)
 const COORDS_COL=54;     // BC (0-based) — קואורדינטות לניווט ("רוחב, אורך"), מוזנות בלשונית ביקור; גוברות על הכתובת בקישור Waze
+const CONTACT_COL=55;    // BD–BG (0-based) — איש קשר נוסף בתיק: שם, נייד, מייל, הערת שליחה
+const CONTACT_KEYS=['xName','xPhone','xEmail','xNote'];
 function parsePriority(raw,status){
   const m=String(raw||'').match(/^\s*(\d{1,2})\s*\|(.*)$/);
   if(!m||m[2].trim()!==String(status||'').trim())return '';
@@ -908,10 +910,100 @@ async function postVisitMail(payload){
     body:JSON.stringify({type:'visitMail',token:api.token||'',...payload})});
   return r.json();
 }
-// כתובות המייל התקינות של היועץ ושל הלקוח בתיק (בלי כפילויות)
-function caseMailRecipients(cas){
-  const ok=v=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(v);
-  return [...new Set([cas&&cas.advisorEmail,cas&&cas.email].map(v=>String(v||'').trim().toLowerCase()).filter(ok))];
+// נמעני המיילים של התיק — יועץ, לקוח ואיש קשר נוסף (כתובות תקינות, בלי כפילויות): [{email,who}]
+function caseMailOptions(cas){
+  const ok=v=>/^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(v),out=[];
+  if(cas)[[cas.advisorEmail,'יועץ',cas.advisor],[cas.email,'לקוח',cas.client],[cas.xEmail,'איש קשר נוסף',cas.xName]].forEach(([e,role,nm])=>{
+    e=String(e||'').trim().toLowerCase();
+    if(!ok(e))return;
+    const who=role+(String(nm||'').trim()?': '+String(nm).trim():''),had=out.find(o=>o.email===e);
+    if(had)had.who+=' · '+who;else out.push({email:e,who});
+  });
+  return out;
+}
+function MailPickList({options,off,onToggle,disabled}){
+  return <div style={{display:'flex',flexDirection:'column',gap:6}}>
+    {options.map(o=><label key={o.email} style={{display:'flex',alignItems:'flex-start',gap:9,fontSize:13.5,cursor:disabled?'default':'pointer',color:INK}}>
+      <input type="checkbox" checked={!off.includes(o.email)} disabled={disabled} onChange={()=>onToggle(o.email)} style={{width:18,height:18,marginTop:1,flexShrink:0,accentColor:GOLD2}}/>
+      <span style={{minWidth:0}}><span style={{display:'block',color:'#6b5e50',fontSize:12}}>{o.who}</span><span style={{direction:'ltr',unicodeBidi:'isolate',wordBreak:'break-all'}}>{o.email}</span></span>
+    </label>)}
+  </div>;
+}
+function CaseSendNote({cas,style}){
+  const t=String((cas&&cas.xNote)||'').trim();
+  const who=cas?[cas.xName,cas.xEmail,cas.xPhone].map(v=>String(v||'').trim()).filter(Boolean).join(' · '):'';
+  return t?<div data-sendnote="1" style={{display:'flex',alignItems:'flex-start',gap:9,background:'#fbf0cf',border:'1px solid #d9af34',borderRadius:10,padding:'9px 13px',fontSize:13.5,fontWeight:600,color:'#4b3400',lineHeight:1.5,whiteSpace:'pre-wrap',wordBreak:'break-word',...style}}><Icon name="alert" size={16} color={GOLD2}/><span>{t}{who&&<span style={{display:'block',fontWeight:400,fontSize:12.5}}>{who}</span>}</span></div>:null;
+}
+// חלון אישור לפני שליחת מייל: askMail({title,caseName,lines,cas,options}) ← מחזיר את הכתובות שנבחרו, או null אם בוטל. כמה בקשות — אחת אחרי השנייה.
+const MAIL_ASK={q:[],wake:null};
+function askMail(x){return new Promise(res=>{MAIL_ASK.q.push({...x,res});if(MAIL_ASK.wake)MAIL_ASK.wake();});}
+function MailAskHost(){
+  const [cur,setCur]=React.useState(null);
+  const [off,setOff]=React.useState([]);
+  React.useEffect(()=>{
+    const next=()=>setCur(c=>c||MAIL_ASK.q[0]||null);
+    MAIL_ASK.wake=next;next();
+    return()=>{if(MAIL_ASK.wake===next)MAIL_ASK.wake=null;};
+  },[]);
+  if(!cur)return null;
+  const done=v=>{MAIL_ASK.q.shift();setOff([]);setCur(MAIL_ASK.q[0]||null);cur.res(v);};
+  const picked=cur.options.map(o=>o.email).filter(e=>!off.includes(e));
+  const btn=main=>({flex:1,minHeight:46,borderRadius:10,padding:'11px 14px',fontSize:15,fontWeight:main?700:600,fontFamily:'inherit',cursor:main&&!picked.length?'not-allowed':'pointer',opacity:main&&!picked.length?0.5:1,
+    background:main?GOLD:'#fff',color:main?'#1a0e00':INK,border:main?'none':'1px solid #ddd0bb'});
+  return ReactDOM.createPortal(
+    <div data-mailask="1" style={{position:'fixed',inset:0,zIndex:4500,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+      <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:440,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
+        <div style={{fontFamily:SERIF,fontSize:19,fontWeight:500,color:INK}}>{cur.title}</div>
+        <div style={{fontSize:13.5,color:'#5a4e44',margin:'4px 0 12px',lineHeight:1.5}}>{cur.caseName}</div>
+        <div style={{fontSize:13.5,color:'#3a3228',lineHeight:1.6,marginBottom:12,background:'#faf6ee',borderRadius:9,padding:'9px 12px'}}>{cur.lines.map((l,i)=><div key={i}>{l}</div>)}</div>
+        <CaseSendNote cas={cur.cas} style={{marginBottom:12}}/>
+        <div style={{fontSize:12.5,color:'#7a6a58',marginBottom:7}}>יישלח מ-office@yrr.co.il אל:</div>
+        <MailPickList options={cur.options} off={off} onToggle={e=>setOff(o=>o.includes(e)?o.filter(x=>x!==e):[...o,e])}/>
+        <div style={{display:'flex',gap:8,marginTop:16}}>
+          <button onClick={()=>done(picked)} disabled={!picked.length} style={btn(true)}>שלח</button>
+          <button onClick={()=>done(null)} style={btn(false)}>לא לשלוח</button>
+        </div>
+      </div>
+    </div>,document.body);
+}
+// ── מיילי שלבים ללקוח: 'opened' (התיק נפתח) / 'writing' (עבר ל"בכתיבה"). כל אחד נשלח פעם אחת לתיק — הרישום בשרת. ──
+// הנוסח שנשלח בפועל נמצא בשרת (sendVisitMail_ ב-script_complete.js); כאן תצוגה בחלון האישור — לשנות בשניהם יחד.
+const STAGE_MAILS={
+  opened:{title:'לשלוח מייל "התיק נפתח"?',text:'ברצוננו לעדכן כי נפתח תיק לעריכת חוות דעת שמאית.'},
+  writing:{title:'לשלוח מייל "התיק בכתיבה"?',text:'ברצוננו לעדכן כי חוות הדעת נמצאת בשלב הכתיבה, הכולל בין היתר בדיקות תכנון, רישוי וזכויות, ניתוח עסקאות ועריכת תחשיב.'},
+};
+const STAGE_MAIL_BUSY={};      // תיק+סוג שנשאל עכשיו — שמירה אוטומטית נוספת לא תפתח חלון שני
+const OLD_SCRIPT_MSG='המייל לא נשלח: צריך לפרוס את הגרסה החדשה של script_complete.js ב-Apps Script.';
+async function sendStageMailFn(kind,caseNum,caseName,cas){
+  caseNum=String(caseNum||'').trim();caseName=String(caseName||'').trim();
+  const key=kind+'|'+caseNum;
+  if(!caseNum||!caseName||STAGE_MAIL_BUSY[key])return;
+  STAGE_MAIL_BUSY[key]=1;
+  try{
+    const options=caseMailOptions(cas);
+    if(!options.length){alert('לא נמצא מייל ללקוח/יועץ בתיק "'+caseName+'" — המייל ללקוח לא נשלח');return;}
+    try{   // כבר נשלח בתיק הזה? (חזרה מבדיקה לכתיבה) — לא שואלים שוב
+      const c=await postVisitMail({kind,check:true,caseNum,caseName});
+      if(c&&c.already)return;
+      if(c&&c.error==='unknown kind'){alert(OLD_SCRIPT_MSG);return;}
+    }catch(_){}
+    const m=STAGE_MAILS[kind];
+    const recipients=await askMail({title:m.title,caseName,lines:[m.text],cas,options});
+    if(!recipients)return;
+    try{
+      const j=await postVisitMail({kind,caseNum,caseName,recipients});
+      if(j&&j.success&&j.sent)alert('✅ המייל נשלח ל: '+recipients.join(', '));
+      else if(j&&j.skipped==='already')alert('המייל הזה כבר נשלח בתיק — לא נשלח שוב.');
+      else alert('❌ המייל לא נשלח: '+((j&&j.error)||'שגיאה לא ידועה'));
+    }catch(e){alert('לא התקבל אישור שהמייל נשלח. כדאי לבדוק ב"דואר יוצא" של המשרד לפני ניסיון נוסף.');}
+  }finally{setTimeout(()=>{delete STAGE_MAIL_BUSY[key];},5000);}
+}
+// מעבר לסטטוס "בכתיבה" (מכל מסכי התיק)
+function sendWritingMailFn(upd,prev,managedCases){
+  if(upd.status!=='בכתיבה'||!prev||!prev._row||prev.status==='בכתיבה')return Promise.resolve();
+  const nm=String(upd.name||'').trim(),num=projCaseNum(upd);
+  const cas=(managedCases||[]).find(c=>c._row===upd._row)||(managedCases||[]).find(c=>c.folder&&c.folder.trim()===nm);
+  return num&&cas?sendStageMailFn('writing',num,nm,cas):Promise.resolve();
 }
 // שליחה בפועל + הודעת תוצאה. השרת מחליט אם זה "תואם" או "עדכון מועד", ומדלג על עדכון זהה / ביטול שלא קדם לו עדכון.
 async function sendVisitMailAndReport(payload){
@@ -939,22 +1031,20 @@ async function sendVisitUpdateEmailFn(upd,prev,managedCases){
   const d=parseDate(src.visitDate),t0=new Date();t0.setHours(0,0,0,0);
   if(!d||d<t0)return;                                   // ביקור שמועדו עבר — לא מעדכנים
   const match=(managedCases||[]).find(c=>c.folder&&c.folder.trim()===String(upd.name||'').trim());
-  const recipients=caseMailRecipients(match);
+  const options=caseMailOptions(match);
   // שואלים פעם אחת על כל שינוי: חלון האישור עצמו גורם לשדה לאבד פוקוס ← שמירה אוטומטית נוספת עם אותו "לפני",
   // ובלי הנעילה הזו החלון קופץ שוב ושוב. אותו תיק + אותו סוג + אותו תאריך ושעות = כבר נשאל (גם אם נענה "ביטול").
   const askKey=kind+'|'+String(src.visitDate||'')+'|'+String(src.visitHours||'').trim();
   const askId=String(upd._row||upd.name||'');
   if(VISIT_MAIL_ASKED[askId]===askKey)return;
   VISIT_MAIL_ASKED[askId]=askKey;
-  if(!recipients.length){
+  if(!options.length){
     if(kind==='scheduled')alert('לא נמצא מייל ללקוח/יועץ בתיק "'+upd.name+'" — עדכון על תיאום הביקור לא נשלח');
     return;
   }
-  const head=kind==='scheduled'?'תואם ביקור בתיק:':kind==='changed'?'מועד הביקור השתנה בתיק:':'הביקור בוטל בתיק:';
-  const ok=window.confirm(head+'\n"'+upd.name+'"\n\n'
-    +'תאריך: '+src.visitDate+'\nשעות: '+(String(src.visitHours||'').trim()||'לא צוינו')+'\n\n'
-    +'יישלח עדכון ל: '+recipients.join(', ')+'\nמאת: office@yrr.co.il\n\nהאם לשלוח?');
-  if(!ok)return;
+  const head=kind==='scheduled'?'לשלוח מייל "תואם ביקור"?':kind==='changed'?'לשלוח מייל על שינוי מועד הביקור?':'לשלוח מייל על ביטול הביקור?';
+  const recipients=await askMail({title:head,caseName:upd.name,lines:['תאריך: '+src.visitDate,'שעות: '+(String(src.visitHours||'').trim()||'לא צוינו')],cas:match,options});
+  if(!recipients)return;
   await sendVisitMailAndReport({kind,caseNum:projCaseNum(upd),caseName:upd.name,recipients,
     date:src.visitDate,hours:String(src.visitHours||'').trim(),
     contact:String(src.visitName||'').trim()?String(src.visitName).trim()+(String(src.visitRole||'').trim()?' ('+String(src.visitRole).trim()+')':''):''});
@@ -1075,13 +1165,15 @@ const api={
 };
 // כתיבה לתא בודד בעמודות התוספת של "ניהול תיקים" (BB עדיפות, BC קואורדינטות).
 // אם העמודה עדיין לא קיימת בגיליון — מוסיף עמודות עד שהיא קיימת, כותב כותרות ומנסה שוב.
-const EXTRA_HEADERS={BB:'עדיפות לביצוע',BC:'קואורדינטות'};
-async function putExtraCell(col,row,val){
-  const rng=`'ניהול תיקים'!${col}${row}`;
+const EXTRA_HEADERS={BB:'עדיפות לביצוע',BC:'קואורדינטות',BD:'איש קשר נוסף',BE:'נייד איש קשר נוסף',BF:'מייל איש קשר נוסף',BG:'הערת שליחה'};
+const putExtraCell=(col,row,val)=>putExtraRange(`'ניהול תיקים'!${col}${row}`,[val]);
+// איש קשר נוסף: ארבעת השדות נכתבים יחד (BD–BG). גרש מוביל = טקסט, כדי שנייד לא יאבד את ה-0
+const putCaseContact=(row,o)=>putExtraRange(`'ניהול תיקים'!BD${row}:BG${row}`,CONTACT_KEYS.map(k=>{const v=String(o[k]||'').trim();return /^[\d=+\-']/.test(v)?"'"+v:v;}));
+async function putExtraRange(rng,vals){
   for(let i=0;;i++){
-    try{await api.put(rng,[[val]]);return;}
+    try{await api.put(rng,[vals]);return;}
     catch(e){
-      if(i>=3||!/grid limits|exceeds/i.test(String(e&&e.message||'')))throw e;
+      if(i>=6||!/grid limits|exceeds/i.test(String(e&&e.message||'')))throw e;
       await api.addColumn('ניהול תיקים');
       for(const k of Object.keys(EXTRA_HEADERS)){try{await api.put(`'ניהול תיקים'!${k}1`,[[EXTRA_HEADERS[k]]]);}catch(_){}}
     }
@@ -1191,6 +1283,7 @@ function parseManagedCase(row,ri){
     folderLink:g(row,M.folderLink),
     driveFolderLink:g(row,M.driveFolderLink),
     coords:String(g(row,COORDS_COL)||'').trim(),
+    ...Object.fromEntries(CONTACT_KEYS.map((k,i)=>[k,String(g(row,CONTACT_COL+i)||'').trim()])),
   };
 }
 // טעינה מאוחדת מ"ניהול תיקים" (A2:AZ): בונה managed (כל התיקים) + projects (פעילים + משימות כלליות).
@@ -4210,6 +4303,13 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
     }catch(e){setRenameErr(e.message);}
     finally{setRenameBusy(false);}
   };
+  const saveCaseContact=async()=>{
+    if(!caseForm||!matchedCase)return;
+    const v=Object.fromEntries(CONTACT_KEYS.map(k=>[k,String(caseForm[k]||'').trim()]));
+    if(CONTACT_KEYS.every(k=>v[k]===String(matchedCase[k]||'')))return;
+    try{await putCaseContact(matchedCase._row,v);if(onUpdateCase)onUpdateCase(matchedCase._row,v);}
+    catch(e){setErr('איש הקשר הנוסף לא נשמר: '+(e.message||e));}
+  };
   const saveCaseRegistry=async()=>{
     if(!caseForm||!matchedCase)return;
     const row=(matchedCase._raw||[]).slice(0,24);while(row.length<24)row.push('');
@@ -4686,6 +4786,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
         {err&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 26px',fontSize:13,borderBottom:'1px solid #fca5a5'}}>{err}</div>}
         {/* Content */}
         <div style={{padding:isMobile?'14px 14px':'20px 26px',flex:1,overflowY:'auto',overflowX:'hidden',minHeight:0}}>
+          <CaseSendNote cas={caseForm} style={{marginBottom:12}}/>
           {tab==='main'&&<div>
             <div style={sec}>
               <SectionTitle icon="⚙️">סטטוס ותאריכים</SectionTitle>
@@ -4906,6 +5007,16 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
             </div>
             <ContactButtons phone={caseForm.phone} email={caseForm.email}/>
           </div>}
+          {tab==='client'&&caseForm&&<div style={sec}>
+            <SectionTitle icon="👤">איש קשר נוסף</SectionTitle>
+            <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10}}>
+              <div style={{gridColumn:'1/-1'}}><FLabel>שם</FLabel><input value={caseForm.xName||''} onChange={e=>setCF('xName',e.target.value)} onBlur={saveCaseContact} style={iS}/></div>
+              <div><FLabel>נייד</FLabel><input value={caseForm.xPhone||''} onChange={e=>setCF('xPhone',e.target.value)} onBlur={saveCaseContact} style={iS}/></div>
+              <div><FLabel>מייל</FLabel><input value={caseForm.xEmail||''} onChange={e=>setCF('xEmail',e.target.value)} onBlur={saveCaseContact} style={iS}/></div>
+              <div style={{gridColumn:'1/-1'}}><FLabel>הערה לשליחה</FLabel><input value={caseForm.xNote||''} onChange={e=>setCF('xNote',e.target.value)} onBlur={saveCaseContact} placeholder="למשל: את השומה לשלוח רק לכאן" style={iS}/></div>
+            </div>
+            <ContactButtons phone={caseForm.xPhone} email={caseForm.xEmail}/>
+          </div>}
           {tab==='client'&&caseForm&&matchedCase&&<RelatedCases title="תיקים נוספים של הלקוח" hint="לפי שם לקוח זהה או נייד זהה" managed={managed} selfRow={matchedCase._row} name={caseForm.client} phone={caseForm.phone} nameKey="client" phoneKey="phone" secStyle={sec}/>}
           {tab==='advisor'&&caseForm&&<div style={sec}>
             <SectionTitle icon="🤝">פרטי יועץ משכנתאות</SectionTitle>
@@ -5091,6 +5202,7 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
     if(managed)sendMissingDocsEmailFn(finalUpd,prev,managed).catch(()=>{});
     syncVisitCalendar(prev,finalUpd);
     if(managed)sendVisitUpdateEmailFn(finalUpd,prev,managed).catch(()=>{});
+    if(managed)sendWritingMailFn(finalUpd,prev,managed).catch(()=>{});
     // בכתיבה — הפעלת אוטומציית שמאות (טריגר: שינוי סטטוס לבכתיבה בעמודה G)
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
@@ -5319,6 +5431,7 @@ function ClientView({projects,onUpdate,user,managed,onUpdateCase,settings,onDele
     if(managed)sendMissingDocsEmailFn(finalUpd,prev,managed).catch(()=>{});
     syncVisitCalendar(prev,finalUpd);
     if(managed)sendVisitUpdateEmailFn(finalUpd,prev,managed).catch(()=>{});
+    if(managed)sendWritingMailFn(finalUpd,prev,managed).catch(()=>{});
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
       if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum})}).catch(()=>{});
@@ -5786,12 +5899,13 @@ function AddCaseModal({onClose,onAdd,cases}){
   const today=new Date().toISOString().split('T')[0];
   const [form,setForm]=useState({caseNum:String(nextNum),client:'',city:'',street:'',houseNum:'',aptNum:'',
     purpose:'',propType:'',bank:'',advisor:'',phone:'',email:'',advisorPhone:'',advisorEmail:'',
-    openDate:today,status:'בביצוע',fee:'',rights:'',block:'',parcel:'',subParcel:''});
+    openDate:today,status:'בביצוע',fee:'',rights:'',block:'',parcel:'',subParcel:'',xName:'',xPhone:'',xEmail:'',xNote:''});
   const [saving,setSaving]=useState(false);
   const [err,setErr]=useState('');
   const [errors,setErrors]=useState({});
   const [showClientContact,setShowClientContact]=useState(false);
   const [showAdvisorContact,setShowAdvisorContact]=useState(false);
+  const [showExtra,setShowExtra]=useState(false);
   const set=(k,v)=>{if(CASE_NAME_KEYS.includes(k))v=fixFolderPart(v);setForm(f=>({...f,[k]:v}));setErrors(er=>{const n={...er};delete n[k];return n;});};
 
   const advisorList=React.useMemo(()=>{
@@ -5934,6 +6048,13 @@ function AddCaseModal({onClose,onAdd,cases}){
             <div><FLabel>נייד יועץ{hasAdvisor?' *':''}</FLabel>{inp('advisorPhone')}</div>
             <div><FLabel>מייל יועץ{hasAdvisor?' *':''}</FLabel>{inp('advisorEmail')}</div>
           </div>}
+          {expandBtn('איש קשר נוסף (לא חובה)',showExtra,setShowExtra,false)}
+          {showExtra&&<div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginTop:8}}>
+            <div style={{gridColumn:'1/-1'}}><FLabel>שם</FLabel>{inp('xName')}</div>
+            <div><FLabel>נייד</FLabel>{inp('xPhone')}</div>
+            <div><FLabel>מייל</FLabel>{inp('xEmail')}</div>
+            <div style={{gridColumn:'1/-1'}}><FLabel>הערה לשליחה</FLabel>{inp('xNote','למשל: את השומה לשלוח רק לכאן')}</div>
+          </div>}
         </div>
 
         {/* פרטי נכס */}
@@ -6068,6 +6189,10 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
         if(_bp2&&folder){row[M.folderLink]=buildFolderPath(_bp2,folder,form.status||'');}
         const newRowNum=cases.length+2;
         await api.put(`'ניהול תיקים'!A${newRowNum}:BA${newRowNum}`,[row]);
+        if(CONTACT_KEYS.some(k=>String(form[k]||'').trim())){
+          try{await putCaseContact(newRowNum,form);}
+          catch(e){alert('התיק נפתח, אבל איש הקשר הנוסף לא נשמר: '+(e.message||e)+'\nאפשר להוסיף אותו בלשונית "לקוח" בתיק.');}
+        }
         onAddCase({...form,_row:newRowNum,_raw:row,folder,closeDate:'',michael:''});
         // יצירת תיקייה ב-Drive
         if(folder)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'newFolder',folderName:folder})}).catch(()=>{});
@@ -6076,6 +6201,7 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
         // אם פעיל — הצג גם בתצוגת הפרויקטים (מאותה שורה מאוחדת, בלי שורה נפרדת)
         if(form.status==='בביצוע'&&folder&&addProject)addProject(parseProject(row,newRowNum-2));
         setAdding(false);
+        if(!['הסתיים','בוטל'].includes(form.status))sendStageMailFn('opened',form.caseNum,folder,form).catch(()=>{});
       }}/>}
 
       <PageHero isMobile={isMobile} title="כלל התיקים" subtitle={`${filtered.length} מתוך ${cases.length} תיקים`}
@@ -6200,6 +6326,7 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
           sendMissingDocsEmailFn(upd,prev,cases).catch(()=>{});
           syncVisitCalendar(prev,upd);
           sendVisitUpdateEmailFn(upd,prev,cases).catch(()=>{});
+          sendWritingMailFn(upd,prev,cases).catch(()=>{});
           if(upd.status==='בכתיבה'&&prev.status!=='בכתיבה'){const tk=(upd.name.match(/\b(5\d{4})\b/)||[])[1];if(tk)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum:tk})}).catch(()=>{});}
         };
         return <ProjectDetailPanel project={proj} initialTab={initTab} writeFinal={writeFinal} onClose={()=>{setSelected(null);setInitTab(null);setWriteFinal(null);}} onSave={handleSaveWork}
@@ -6898,11 +7025,12 @@ const TRK_CSS=`
 .trk-board{background:#fff;border:1px solid var(--line);border-radius:16px;overflow:hidden}
 .trk-grid{display:grid;grid-template-columns:minmax(230px,1.25fr) repeat(6,minmax(76px,.5fr)) minmax(240px,1.45fr);align-items:center}
 .trk-head{background:var(--ivory);border-bottom:1px solid var(--line)}
-.trk-head>div{padding:14px 6px 12px;text-align:center}
-.trk-head .hl{font-size:11px;color:var(--mut);text-align:right;padding-right:22px}
+.trk-head>div{padding:14px 6px 12px;text-align:center;align-self:start}
+.trk-head .hl{font-size:11px;color:var(--mut);text-align:right;padding-right:22px;align-self:center}
 .trk-stg{border:none;background:none;cursor:pointer;width:100%;padding:0}
 .trk-stg .n{font-family:'Frank Ruhl Libre',serif;font-size:26px;font-weight:700;line-height:1;color:var(--ink)}
 .trk-stg .t{font-size:12px;color:var(--mut2);margin-top:5px;font-weight:500}
+.trk-stg .d{font-size:10.5px;color:var(--gold3);margin-top:3px;font-weight:500;line-height:1.35;white-space:nowrap}
 .trk-stg.zero .n{color:#d6cdbd}.trk-stg.on .n{color:var(--gold2)}.trk-stg.on .t{color:var(--gold3);font-weight:700}
 .trk-row{border-bottom:1px solid var(--line2);cursor:pointer;transition:background .12s;min-height:62px}
 .trk-row:hover{background:#faf6ec}.trk-row:last-child{border-bottom:none}
@@ -6997,6 +7125,8 @@ function CaseTrackTab({projects,managed}){
     return true;};
   const base=cases.filter(c=>hit(c,false));
   const cnt=i=>base.filter(c=>c.stage===i).length;
+  const docsOurs=base.filter(c=>c.p.status==='נבדק - בטיפול משרד').length;   // שלב המסמכים: מה מחכה ללקוח ומה אצלנו
+  const docsSplit=[cnt(0)-docsOurs?`${cnt(0)-docsOurs} אצל הלקוח`:'',docsOurs?`${docsOurs} אצלנו`:''].filter(Boolean);
   const list=cases.filter(c=>hit(c,true)).sort((a,b)=>(a.stage<0?99:a.stage)-(b.stage<0?99:b.stage)||(a.openD||0)-(b.openD||0));
   const weekAgo=new Date(today.getTime()-7*864e5);
   const opened=(managed||[]).filter(c=>{const d=parseDate(c.openDate);return d&&d>weekAgo;}).length;
@@ -7028,8 +7158,8 @@ function CaseTrackTab({projects,managed}){
       <div className="trk-board">
         <div className="trk-grid trk-head">
           <div className="hl">{base.length} תיקים</div>
-          {TRK_STAGES.map((s,i)=><div key={s}><button className={'trk-stg'+(fStage===i?' on':'')+(cnt(i)?'':' zero')} onClick={()=>setFStage(fStage===i?null:i)}><div className="n">{cnt(i)}</div><div className="t">{s}</div></button></div>)}
-          <div><button className={'trk-stg'+(fStage===-1?' on':'')} style={{textAlign:'right',paddingRight:22}} onClick={()=>setFStage(fStage===-1?null:-1)}><span className="t" style={{margin:0}}>בהמתנה: <b>{cnt(-1)}</b></span></button></div>
+          {TRK_STAGES.map((s,i)=><div key={s}><button className={'trk-stg'+(fStage===i?' on':'')+(cnt(i)?'':' zero')} onClick={()=>setFStage(fStage===i?null:i)}><div className="n">{cnt(i)}</div><div className="t">{s}</div>{i===0&&cnt(0)>0&&<div className="d">{docsSplit.map(x=><div key={x}>{x}</div>)}</div>}</button></div>)}
+          <div style={{alignSelf:'center'}}><button className={'trk-stg'+(fStage===-1?' on':'')} style={{textAlign:'right',paddingRight:22}} onClick={()=>setFStage(fStage===-1?null:-1)}><span className="t" style={{margin:0}}>בהמתנה: <b>{cnt(-1)}</b></span></button></div>
         </div>
         {list.length===0?<div style={{padding:40,textAlign:'center',color:'#9a8e84'}}>אין תיקים בסינון הזה</div>:list.map(c=>{
           const t=(fP?c.T.filter(x=>x.who===fP):c.T)[0];
@@ -8071,10 +8201,11 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       try{const r=await onPostVisit(cur.num);set({status:{ok:'התיק עבר ל"בבדיקה לאחר ביקור" ונפתחה משימה לפייגי'+(r&&r.done?(r.done===1?' · משימת הביקור שלך סומנה כבוצעה':' · '+r.done+' משימות ביקור שלך סומנו כבוצעו'):'')}});}
       catch(e){set({status:{err:'שינוי הסטטוס נכשל: '+(e.message||e)}});}
     }
-    if(which!=='status'&&cur.to.length&&!(cur.mail&&cur.mail.ok)){
+    const rcpt=cur.to.map(o=>o.email).filter(e=>!cur.off.includes(e));
+    if(which!=='status'&&rcpt.length&&!(cur.mail&&cur.mail.ok)){
       set({mail:'busy'});
       try{
-        const j=await postVisitMail({kind:'done',caseNum:cur.num,caseName:cur.name,recipients:cur.to,date:cur.date});
+        const j=await postVisitMail({kind:'done',caseNum:cur.num,caseName:cur.name,recipients:rcpt,date:cur.date});
         set({mail:j&&j.success&&j.sent?{ok:'נשלח ללקוח מייל "בוצע ביקור"'}:{err:'המייל ללקוח לא נשלח: '+((j&&j.error)||'שגיאה לא ידועה')}});
       }catch(e){set({mail:{err:'לא התקבל אישור שהמייל נשלח — כדאי לבדוק ב"דואר יוצא" של המשרד לפני ניסיון נוסף'}});}
     }
@@ -8546,7 +8677,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
           ?'נשמר במכשיר — יסונכרן אוטומטית כשיחזור האינטרנט'
           :((editRow?'הביקור עודכן ✓':'הביקור נשמר ✓')+' · הדוח מופק ונשמר לתיקיית "ביקור בנכס"'));
         if(!editRow&&onPostVisit&&String(f.caseNum||'').trim())setPost({num:String(f.caseNum).trim(),name:(matchedCase&&matchedCase.folder)||'',date:f.visitDate||'',queued,
-          to:!queued&&matchedCase&&matchedCase.folder&&f.visitDate?caseMailRecipients(matchedCase):[],status:null,mail:null});
+          to:!queued&&matchedCase&&matchedCase.folder&&f.visitDate?caseMailOptions(matchedCase):[],off:[],cas:matchedCase||null,status:null,mail:null});
         clearDraft();setF(blankForm());setEditRow(null);setEditOldDate('');
         window.scrollTo({top:0,behavior:'smooth'});
         setTimeout(()=>setMsg(''),4500);
@@ -8571,7 +8702,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
         </>;
       })()}
       {post&&ReactDOM.createPortal((()=>{
-        const stOk=!!(post.status&&post.status.ok),mlOk=!!(post.mail&&post.mail.ok),canMail=post.to.length>0;
+        const stOk=!!(post.status&&post.status.ok),mlOk=!!(post.mail&&post.mail.ok),canMail=post.to.some(o=>!post.off.includes(o.email));
         const all=stOk&&(mlOk||!canMail),both=canMail&&!stOk&&!mlOk;
         const btn=(main)=>({width:'100%',minHeight:46,borderRadius:10,padding:'11px 16px',fontSize:15,fontWeight:main?700:600,fontFamily:'inherit',cursor:postBusy?'default':'pointer',opacity:postBusy?0.6:1,
           background:main?GOLD:'#fff',color:main?'#1a0e00':INK,border:main?'none':'1px solid #ddd0bb'});
@@ -8586,7 +8717,9 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
             <div style={{fontSize:13.5,color:'#5a4e44',margin:'4px 0 12px',lineHeight:1.5}}>{post.name||('תיק '+post.num)}</div>
             {!all&&<div style={{fontSize:12.5,color:'#7a6a58',lineHeight:1.6,marginBottom:12,background:'#faf6ee',borderRadius:9,padding:'9px 12px'}}>
               <div><b>סטטוס:</b> "בבדיקה לאחר ביקור", ומשימה לפייגי</div>
-              <div><b>מייל ללקוח:</b> {canMail?<>"בוצע ביקור" אל <span style={{direction:'ltr',unicodeBidi:'isolate',wordBreak:'break-all'}}>{post.to.join(', ')}</span></>:post.queued?'הביקור עוד לא סונכרן — לא ניתן לשלוח עכשיו':'אין כתובת מייל בתיק'}</div>
+              <div><b>מייל ללקוח:</b> {post.to.length?'"בוצע ביקור" אל:':post.queued?'הביקור עוד לא סונכרן — לא ניתן לשלוח עכשיו':'אין כתובת מייל בתיק'}</div>
+              {post.to.length>0&&!mlOk&&<div style={{marginTop:7}}><MailPickList options={post.to} off={post.off} disabled={postBusy} onToggle={e=>setPost(x=>x?{...x,off:x.off.includes(e)?x.off.filter(y=>y!==e):[...x.off,e]}:x)}/></div>}
+              <CaseSendNote cas={post.cas} style={{marginTop:8}}/>
             </div>}
             <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:post.status||post.mail?12:0}}>{line(post.status,'משנה סטטוס…')}{line(post.mail,'שולח מייל…')}</div>
             <div style={{display:'flex',flexDirection:'column',gap:8}}>
@@ -8879,7 +9012,7 @@ function App(){
   const loadAll=useCallback(async()=>{
     setLoading(true);setError('');
     try{
-      const rows=await api.get("'ניהול תיקים'!A2:BC"); // מקור מאוחד — מרשם + נתוני עבודה + עדיפות (BB)
+      const rows=await api.get("'ניהול תיקים'!A2:BG"); // מקור מאוחד — מרשם + נתוני עבודה + עדיפות (BB)
       const {managed,projects,closedTasks}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
@@ -8893,7 +9026,7 @@ function App(){
   const silentRefresh=useCallback(async()=>{
     if(!api.token)return;
     try{
-      const rows=await api.get("'ניהול תיקים'!A2:BC");
+      const rows=await api.get("'ניהול תיקים'!A2:BG");
       const {managed,projects,closedTasks}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
@@ -9143,6 +9276,7 @@ function App(){
         paddingBottom:isMobile?68:0,
       }}>
         <UploadBar isMobile={isMobile}/>
+        <MailAskHost/>
         {error&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 24px',fontSize:13}}>{error}</div>}
         {view==='home'&&<DashboardView onRequestAdded={loadRequests} projects={projects} closedTasks={closedTasks} managed={managed} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
         {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managed} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
