@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v182'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v183'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -663,7 +663,7 @@ async function exifDate(file){
 // שם הקובץ ב-Drive: לפי תאריך ושעת הצילום (כמו במצלמה: 20261124_114519.jpg), כדי שלא יישמר המספר הסידורי שבורר התמונות של אנדרואיד נותן
 async function visitMediaName(file,isVideo,pickedAt){
   const o=String(file.name||''),base=o.replace(/\.[^.]+$/,'');
-  const ext=isVideo?((o.match(/\.[A-Za-z0-9]{2,5}$/)||['.mp4'])[0].toLowerCase()):'.jpg';
+  const ext=isVideo?((o.match(/\.[A-Za-z0-9]{2,5}$/)||['.mp4'])[0].toLowerCase()):({'image/png':'.png','image/webp':'.webp','image/heic':'.heic','image/heif':'.heic'}[String(file.type||'').toLowerCase()]||'.jpg');   // התמונה עולה כמו שהיא, לכן הסיומת לפי הסוג האמיתי
   if(/^([A-Za-z]{2,4}_)?\d{8}[_-]\d{6}/.test(base))return base+ext;          // כבר שם של מצלמה
   let d=isVideo?'':await exifDate(file);
   if(!d){
@@ -741,16 +741,16 @@ const vu={items:[],running:0,seq:0,verifying:false,locked:false,wl:null,subs:new
       }
       it.name=name;
       if(existing&&existing[name]){this.patch(it,{status:'exists'});continue;}
-      if(it.isVideo)it.blob=file;
-      else{
-        const b=await imgToBlob(file,2560,0.9);
-        if(b){it.blob=b;it.url=URL.createObjectURL(b);}
-        else{it.blob=file;it.name=name.replace(/\.jpg$/,(String(it.orig||'').match(/\.[A-Za-z0-9]{2,5}$/)||['.jpg'])[0].toLowerCase());}   // לא נפתחה כתמונה — עולה כמו שהיא
-      }
+      it.blob=file;   // הקובץ המקורי, בלי הקטנה (v183) — אחרי מחיקה מהגלריה זה העותק היחיד
       const sv=vuSave(it);if(!it.isVideo)await sv;
-      this.patch(it,{status:'queued'});this.pump();
+      this.patch(it,{status:'queued'});this.pump();this._thumb(it);
     }
     this.pump();
+  },
+  // תמונה ממוזערת לתצוגה בלבד — אחת אחרי השנייה, כדי לא להעמיס על זיכרון הטלפון בתמונות מלאות
+  _thumb(it){
+    if(it.isVideo)return;
+    this._th=(this._th||Promise.resolve()).then(()=>imgToBlob(it.blob,240,0.75)).then(b=>{if(b)this.patch(it,{url:URL.createObjectURL(b)});}).catch(()=>{});
   },
   // קבצים שנשארו במכשיר מפעם קודמת (האתר נסגר באמצע) — חוזרים לתור. קובץ שלשונית פתוחה אחרת מעלה לא נלקח.
   async restore(){
@@ -770,8 +770,8 @@ const vu={items:[],running:0,seq:0,verifying:false,locked:false,wl:null,subs:new
         const blob=await vuDb.tx('readonly',(m,b)=>b.get(r.key));
         if(!blob){vuDrop({key:r.key});continue;}
         const it={id:++this.seq,key:r.key,saved:true,folderId:r.folderId,caseNum:r.caseNum||'',file:null,orig:r.orig,osize:r.osize,isVideo:r.isVideo,name:r.name,
-          url:r.isVideo?'':URL.createObjectURL(blob),status:'prep',prog:0,note:'',blob};
-        this.items.push(it);fresh.push(it);
+          url:'',status:'prep',prog:0,note:'',blob};
+        this.items.push(it);fresh.push(it);this._thumb(it);
       }
       if(fresh.length){
         this.lock();this.emit();
