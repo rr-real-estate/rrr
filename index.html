@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v181'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v182'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -616,6 +616,7 @@ async function vuChunked(it,onProg){
 }
 // קובץ אחד עד הסוף → הסטטוס הבא שלו: 'done' / 'verify' (ייבדק מול התיקייה)
 async function vuRun(it){
+  if(it.check){const m=await vuList(it.folderId);if(m){it.check=false;if(m[it.name])return 'done';}}
   let last=0;const prog=p=>{if(p-last>=0.04||p>=1){last=p;vu.patch(it,{prog:p});}};
   for(let a=1;a<=VU_TRIES;a++){
     let res;last=0;
@@ -671,27 +672,62 @@ async function visitMediaName(file,isVideo,pickedAt){
   }
   return (d||base||'ביקור')+ext;
 }
+// ── שמירת הקבצים שבתור במכשיר (IndexedDB) — אם האתר נסגר באמצע, ההעלאה ממשיכה בפתיחה הבאה ──
+// meta = פרטי הקובץ ומי הלשונית שמטפלת בו · blobs = הקובץ עצמו. נמחק רק אחרי שהקובץ נמצא ב-Drive (או בהסרה ידנית).
+const VU_TAB=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+try{if(navigator.locks)navigator.locks.request('rr_vu_'+VU_TAB,()=>new Promise(()=>{})).catch(()=>{});}catch(_){}   // סימן חיים: לשונית אחרת לא תיקח קבצים שהלשונית הזו מעלה
+const vuDb={
+  _p:null,
+  open(){
+    if(!this._p){this._p=new Promise((res,rej)=>{
+      const q=indexedDB.open('rr_visit_uploads',1);
+      q.onupgradeneeded=()=>{q.result.createObjectStore('meta',{keyPath:'key'});q.result.createObjectStore('blobs');};
+      q.onsuccess=()=>res(q.result);q.onerror=()=>rej(q.error);q.onblocked=()=>rej(new Error('blocked'));
+    });this._p.catch(()=>{this._p=null;});}
+    return this._p;
+  },
+  async tx(mode,fn){
+    const db=await this.open();
+    return new Promise((res,rej)=>{const t=db.transaction(['meta','blobs'],mode);const r=fn(t.objectStore('meta'),t.objectStore('blobs'));
+      t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error||new Error('abort'));});
+  },
+};
+// שומר קובץ מהתור במכשיר. נכשל (אין מקום / דפדפן חסום) — ההעלאה נמשכת כרגיל, רק בלי המשך אחרי סגירה
+function vuSave(it){
+  it.key=VU_TAB+'_'+it.id;
+  const meta={key:it.key,owner:VU_TAB,folderId:it.folderId,caseNum:it.caseNum||'',name:it.name,orig:it.orig,osize:it.osize,isVideo:it.isVideo,at:Date.now()};
+  it.saveP=vuDb.tx('readwrite',(m,b)=>{m.put(meta);b.put(it.blob,it.key);}).then(()=>{it.saved=true;},()=>{it.saved=false;});
+  return it.saveP;
+}
+function vuDrop(it){
+  if(!it.key)return;const k=it.key;
+  Promise.resolve(it.saveP).then(()=>vuDb.tx('readwrite',(m,b)=>{m.delete(k);b.delete(k);})).catch(()=>{});
+}
+const VU_ACTIVE=['prep','queued','uploading','verify'];
 const vu={items:[],running:0,seq:0,verifying:false,locked:false,wl:null,subs:new Set(),
   emit(){this.subs.forEach(f=>f());},
   patch(it,p){Object.assign(it,p);this.emit();},
-  busy(){return this.running>0||this.verifying||this.items.some(x=>['prep','queued','uploading','verify'].includes(x.status));},
+  busy(){return this.running>0||this.verifying||this.items.some(x=>VU_ACTIVE.includes(x.status));},
   _bu(e){e.preventDefault();e.returnValue='';return '';},
   lock(){
     if(this.locked)return;this.locked=true;window.addEventListener('beforeunload',this._bu);
-    try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(w=>{if(this.locked)this.wl=w;else w.release();}).catch(()=>{});}catch(_){}
+    this._wake();
+  },
+  _wake(){
+    try{if(navigator.wakeLock&&!(this.wl&&!this.wl.released))navigator.wakeLock.request('screen').then(w=>{if(this.locked)this.wl=w;else w.release();}).catch(()=>{});}catch(_){}
   },
   unlock(){
     if(!this.locked||this.busy())return;this.locked=false;window.removeEventListener('beforeunload',this._bu);
     try{if(this.wl)this.wl.release();}catch(_){}this.wl=null;
   },
   // הוספת קבצים שנבחרו לתיקיית Drive של התיק
-  async add(fileList,folderId){
+  async add(fileList,folderId,caseNum){
     const pickedAt=Date.now(),fresh=[];
     for(const file of fileList){
       // אותו קובץ כבר ברשימה של התיק הזה? לא מוסיפים שוב (אם נכשל קודם — מחזירים אותו לתור)
       const dup=this.items.find(x=>x.folderId===folderId&&x.orig===file.name&&x.osize===file.size);
       if(dup){if(dup.status==='failed'&&dup.blob){dup.status='queued';dup.note='';}continue;}
-      const it={id:++this.seq,folderId,file,orig:file.name,osize:file.size,isVideo:/^video\//.test(file.type),name:file.name,url:'',status:'prep',prog:0,note:'',blob:null};
+      const it={id:++this.seq,folderId,caseNum:String(caseNum||'').trim(),file,orig:file.name,osize:file.size,isVideo:/^video\//.test(file.type),name:file.name,url:'',status:'prep',prog:0,note:'',blob:null};
       this.items.push(it);fresh.push(it);
     }
     this.lock();this.emit();
@@ -711,15 +747,64 @@ const vu={items:[],running:0,seq:0,verifying:false,locked:false,wl:null,subs:new
         if(b){it.blob=b;it.url=URL.createObjectURL(b);}
         else{it.blob=file;it.name=name.replace(/\.jpg$/,(String(it.orig||'').match(/\.[A-Za-z0-9]{2,5}$/)||['.jpg'])[0].toLowerCase());}   // לא נפתחה כתמונה — עולה כמו שהיא
       }
+      const sv=vuSave(it);if(!it.isVideo)await sv;
       this.patch(it,{status:'queued'});this.pump();
     }
     this.pump();
+  },
+  // קבצים שנשארו במכשיר מפעם קודמת (האתר נסגר באמצע) — חוזרים לתור. קובץ שלשונית פתוחה אחרת מעלה לא נלקח.
+  async restore(){
+    if(this._restoring||!window.indexedDB)return;this._restoring=true;
+    try{
+      const claim=async()=>{
+        const all=(await vuDb.tx('readonly',m=>m.getAll()))||[];
+        let live=new Set();
+        if(navigator.locks&&navigator.locks.query)live=new Set(((await navigator.locks.query()).held||[]).map(l=>l.name));
+        const mine=all.filter(r=>r.owner!==VU_TAB&&!live.has('rr_vu_'+r.owner));
+        if(mine.length)await vuDb.tx('readwrite',m=>{mine.forEach(r=>m.put({...r,owner:VU_TAB}));});
+        return mine;
+      };
+      const recs=navigator.locks?await navigator.locks.request('rr_vu_restore',claim):await claim();
+      const fresh=[];
+      for(const r of recs){
+        const blob=await vuDb.tx('readonly',(m,b)=>b.get(r.key));
+        if(!blob){vuDrop({key:r.key});continue;}
+        const it={id:++this.seq,key:r.key,saved:true,folderId:r.folderId,caseNum:r.caseNum||'',file:null,orig:r.orig,osize:r.osize,isVideo:r.isVideo,name:r.name,
+          url:r.isVideo?'':URL.createObjectURL(blob),status:'prep',prog:0,note:'',blob};
+        this.items.push(it);fresh.push(it);
+      }
+      if(fresh.length){
+        this.lock();this.emit();
+        for(const fid of [...new Set(fresh.map(x=>x.folderId))]){
+          const m=await vuList(fid);
+          fresh.filter(x=>x.folderId===fid).forEach(x=>{
+            if(m&&m[x.name]){x.status='exists';vuDrop(x);}
+            else{x.check=!m;x.status='queued';}   // לא ניתן היה לבדוק מה כבר עלה — ייבדק לפני ההעלאה עצמה
+          });
+          this.emit();this.pump();
+        }
+      }
+    }catch(e){console.warn('שחזור קבצי ביקור נכשל:',e);}
+    this._restoring=false;
+  },
+  // חזרת רשת / חזרה למסך (אחרי Waze למשל): מה שנכשל בינתיים מנסה שוב לבד, עד 5 פעמים לקובץ
+  wake(){
+    if(!navigator.onLine)return;
+    let any=false;
+    this.items.forEach(x=>{if(x.status==='failed'&&x.blob&&(x.auto||0)<5){x.auto=(x.auto||0)+1;x.check=true;x.status='queued';x.note='';x.sentAll=false;any=true;}});
+    if(any){this.emit();this.pump();}
+    if(this.locked)this._wake();
+  },
+  // הסרה ידנית של קבצים שלא עלו (גם מהמכשיר)
+  dropFailed(){
+    this.items.filter(x=>x.status==='failed').forEach(x=>{vuDrop(x);if(x.url)URL.revokeObjectURL(x.url);});
+    this.items=this.items.filter(x=>x.status!=='failed');this.emit();
   },
   pump(){
     while(this.running<VU_PAR){
       const it=this.items.find(x=>x.status==='queued');if(!it)break;
       this.running++;it.status='uploading';it.prog=0;this.lock();this.emit();
-      vuRun(it).then(s=>{it.status=s;},()=>{it.status='verify';}).then(()=>{this.running--;this.emit();this.pump();});
+      vuRun(it).then(s=>{it.status=s;if(s==='done')vuDrop(it);},()=>{it.status='verify';}).then(()=>{this.running--;this.emit();this.pump();});
     }
     if(!this.running&&!this.items.some(x=>x.status==='queued'||x.status==='prep'))this.verify();
   },
@@ -735,22 +820,58 @@ const vu={items:[],running:0,seq:0,verifying:false,locked:false,wl:null,subs:new
       if(m&&mine.some(x=>!m[x.name])){await _sleep(4000);m=(await vuList(fid))||m;}
       mine.forEach(x=>{
         const ok=m?!!m[x.name]:!!x.sentAll;   // אין אפשרות לבדוק (אין רשת / סקריפט ישן) — מסתמכים על כך שכל הבייטים נשלחו
-        x.status=ok?'done':'failed';if(!ok)x.note='הקובץ לא הגיע ל-Drive';
+        x.status=ok?'done':'failed';if(ok&&m)vuDrop(x);if(!ok)x.note='הקובץ לא הגיע ל-Drive';
       });
     }
     this.verifying=false;this.emit();
     if(this.items.some(x=>x.status==='queued'))this.pump();else{this.unlock();this.emit();}
   },
   retry(folderId){
-    this.items.forEach(x=>{if(x.folderId===folderId&&x.status==='failed'&&x.blob){x.status='queued';x.note='';x.sentAll=false;}});
+    this.items.forEach(x=>{if((!folderId||x.folderId===folderId)&&x.status==='failed'&&x.blob){x.status='queued';x.note='';x.sentAll=false;}});
     this.emit();this.pump();
   },
 };
 vu._bu=vu._bu.bind(vu);
+window.addEventListener('online',()=>setTimeout(()=>vu.wake(),1500));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)setTimeout(()=>vu.wake(),1500);});
 function useVisitUp(){
   const [,force]=React.useState(0);
   React.useEffect(()=>{const cb=()=>force(x=>x+1);vu.subs.add(cb);return()=>{vu.subs.delete(cb);};},[]);
   return vu;
+}
+// פס התקדמות להעלאת קבצי ביקור — מוצג בראש כל מסך, כך שאפשר לעבור לתיק הבא בזמן שהתמונות עולות
+function UploadBar({isMobile}){
+  useVisitUp();
+  const [doneN,setDoneN]=React.useState(0);
+  const was=React.useRef(false);
+  const act=vu.items.filter(x=>VU_ACTIVE.includes(x.status)),failed=vu.items.filter(x=>x.status==='failed');
+  const isAct=act.length>0;
+  React.useEffect(()=>{
+    if(isAct){was.current=true;setDoneN(0);return;}
+    if(!was.current)return;was.current=false;
+    setDoneN(vu.items.filter(x=>x.status==='done'||x.status==='exists').length);
+    const t=setTimeout(()=>setDoneN(0),7000);return()=>clearTimeout(t);
+  },[isAct]);
+  if(!isAct&&!failed.length&&!doneN)return null;
+  const names=arr=>{const c=[...new Set(arr.map(x=>x.caseNum).filter(Boolean))];return c.length?(c.length===1?' · תיק ':' · תיקים ')+c.join(', '):'';};
+  const base={position:'sticky',top:0,zIndex:440,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',padding:isMobile?'9px 14px':'9px 32px',fontSize:13,fontWeight:600};
+  if(isAct){
+    const fids=new Set(act.map(x=>x.folderId)),grp=vu.items.filter(x=>fids.has(x.folderId));
+    const ok=grp.filter(x=>x.status==='done'||x.status==='exists').length,part=act.reduce((a,x)=>a+(x.status==='uploading'?(x.prog||0):0),0);
+    const prep=act.some(x=>x.status==='prep'),unsaved=act.some(x=>x.status!=='prep'&&!x.saved);
+    return <div data-upbar="active" style={{...base,background:'#fffbeb',borderBottom:'1px solid #fde68a',color:'#92400e'}}>
+      <Spinner size={14} color="#92400e"/>
+      <span>עלו {ok} מתוך {grp.length}{names(grp)}</span>
+      <span style={{fontWeight:400,fontSize:12}}>{prep?'מכין את הקבצים — בינתיים לא לסגור את האתר':unsaved?'אפשר לעבור לתיק הבא, אבל לא לסגור את האתר':'אפשר להמשיך לתיק הבא'}</span>
+      <div style={{flexBasis:'100%',height:3,borderRadius:2,background:'#fde68a'}}><div style={{width:Math.round((ok+part)/grp.length*100)+'%',height:'100%',borderRadius:2,background:'#d97706',transition:'width 0.3s'}}/></div>
+    </div>;
+  }
+  if(failed.length)return <div data-upbar="failed" style={{...base,background:'#fef2f2',borderBottom:'1px solid #fecaca',color:'#b91c1c'}}>
+    <span>{failed.length===1?'קובץ אחד לא עלה':failed.length+' קבצים לא עלו'}{names(failed)}{failed.length===1&&!failed[0].blob&&failed[0].note?' — '+failed[0].note:''}</span>
+    {failed.some(x=>x.blob)&&<button onClick={()=>vu.retry()} style={{background:'#fff',border:'1px solid #fca5a5',color:'#b91c1c',borderRadius:8,padding:'4px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>נסה שוב</button>}
+    <button onClick={()=>{if(window.confirm('להסיר מהרשימה את הקבצים שלא עלו?\nהם לא יועלו ל-Drive. תמונות שנמצאות בגלריה לא נמחקות ממנה.'))vu.dropFailed();}} style={{background:'none',border:'none',color:'#b91c1c',fontSize:12.5,fontFamily:'inherit',cursor:'pointer',textDecoration:'underline'}}>הסר</button>
+  </div>;
+  return <div data-upbar="done" style={{...base,background:'#f0fdf4',borderBottom:'1px solid #bbf7d0',color:'#166534'}}>✓ כל הקבצים עלו ל-Drive</div>;
 }
 async function sendMissingDocsEmailFn(upd,prev,managedCases){
   if(!upd.postVisitDocs||upd.postVisitDocs===prev.postVisitDocs)return;
@@ -2785,37 +2906,142 @@ function WazeButton({c}){
   </a>;
 }
 const CARD_ICON_COL={display:'flex',flexDirection:'column',alignItems:'center',gap:4};   // עמודת סמלים בכרטיס תיק (נייד)
-// כפתור "בקשות לאתר" בדף הבית — הבקשה נרשמת כמשימה כללית למיכאל (מופיעה בפרויקטים בביצוע)
-function SiteRequestButton({onAdd}){
+// ═══════════════ פניות ושיפורים לאתר ═══════════════
+// גיליון "פניות לאתר" (נוצר לבד בפנייה הראשונה): A מזהה · B תאריך · C מי פנה · D הפנייה · E סטטוס · F תשובה · G קבצים (שם|קישור, שורה לכל קובץ) · H עודכן
+const REQ_TAB='פניות לאתר',REQ_HEAD=['מזהה','תאריך','מי פנה','הפנייה','סטטוס','תשובה','קבצים','עודכן'];
+const REQ_ST={'חדש':{bg:'#fef3c7',fg:'#92400e'},'בטיפול':{bg:'#dbeafe',fg:'#1e40af'},'בוצע':{bg:'#dcfce7',fg:'#166534'}};
+const REQ_MAX_MB=20;
+const reqCell=v=>{v=String(v==null?'':v);return /^[=+\-@']/.test(v)?"'"+v:v;};   // טקסט שמתחיל ב-= או + לא ייהפך לנוסחה
+const reqNow=()=>{const d=new Date(),q=n=>String(n).padStart(2,'0');return `${q(d.getDate())}/${q(d.getMonth()+1)}/${d.getFullYear()} ${q(d.getHours())}:${q(d.getMinutes())}`;};
+const reqFiles=v=>String(v||'').split('\n').map(l=>{const i=l.lastIndexOf('|');return i>0?{name:l.slice(0,i),url:l.slice(i+1).trim()}:null;}).filter(x=>x&&/^https:\/\/(drive|docs)\.google\.com\//.test(x.url));
+const reqFileLine=x=>String(x.name||'קובץ').replace(/[|\n]/g,' ')+'|'+x.url;
+async function reqLoad(){
+  let rows;
+  try{rows=await api.get(`'${REQ_TAB}'!A2:H`);}
+  catch(e){if(/unable to parse range/i.test(String(e.message)))return [];throw e;}   // הגיליון עוד לא נוצר
+  return (rows||[]).map((r,i)=>({_row:i+2,id:String(r[0]||''),date:r[1]||'',by:r[2]||'',text:r[3]||'',status:REQ_ST[r[4]]?r[4]:'חדש',answer:r[5]||'',files:r[6]||'',upd:r[7]||''})).filter(x=>x.id&&(x.text||x.files));
+}
+// עדכון פנייה: השורה מאותרת מחדש לפי המזהה, וה-patch מחושב מהמצב העדכני בגיליון
+async function reqUpdate(id,fn){
+  const cur=(await reqLoad()).find(x=>x.id===id);
+  if(!cur)throw new Error('הפנייה לא נמצאה בגיליון');
+  const n={...cur,...fn(cur)};
+  await api.put(`'${REQ_TAB}'!E${cur._row}:H${cur._row}`,[[n.status,reqCell(n.answer),reqCell(n.files),"'"+reqNow()]]);
+}
+async function reqUpload(file){
+  if(file.size>REQ_MAX_MB*1024*1024)throw new Error('הקובץ גדול מ-'+REQ_MAX_MB+'MB');
+  const data=await _blobToDataURL(file);if(!data)throw new Error('לא ניתן לקרוא את הקובץ');
+  const r=await fetch(APPS_SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({type:'siteRequestFile',token:api.token||'',name:file.name||'קובץ',data})});
+  const j=await r.json();
+  if(!j||!j.success||!j.url)throw new Error(j&&j.error==='unknown type'?'השרת עוד לא עודכן (צריך פריסה של Apps Script)':(j&&j.error)||'שגיאה לא ידועה');
+  return {name:j.name||file.name,url:j.url};
+}
+// מעלה כמה קבצים בזה אחר זה → {ok:[{name,url}],bad:['שם: סיבה']}
+async function reqUploadAll(files,onStep){
+  const ok=[],bad=[];
+  for(let i=0;i<files.length;i++){if(onStep)onStep(i+1,files.length);try{ok.push(await reqUpload(files[i]));}catch(e){bad.push((files[i].name||'קובץ')+': '+(e.message||e));}}
+  return {ok,bad};
+}
+// כפתור "בקשות לאתר" — פותח פנייה חדשה, עם אפשרות לצרף תמונה או קובץ (גם בהדבקה Ctrl+V)
+function SiteRequestButton({onAdded,label}){
   const [open,setOpen]=React.useState(false);
   const [txt,setTxt]=React.useState('');
-  const [st,setSt]=React.useState(null);   // null | 'busy' | 'done' | {err}
+  const [files,setFiles]=React.useState([]);
+  const [st,setSt]=React.useState(null);   // null | {busy:'טקסט'} | 'done' | {err} | {warn}
+  const busy=!!(st&&st.busy),sent=st==='done'||!!(st&&st.warn);
+  const add=list=>{const a=Array.from(list||[]);if(a.length)setFiles(x=>[...x,...a]);};
+  const close=()=>{if(busy)return;setOpen(false);if(sent){setTxt('');setFiles([]);}setSt(null);};
   const send=async()=>{
-    const t=txt.trim();if(!t||st==='busy')return;
-    setSt('busy');
-    try{await onAdd('michael','בקשה לאתר: '+t);setTxt('');setSt('done');setTimeout(()=>{setOpen(false);setSt(null);},1400);}
-    catch(e){setSt({err:'השמירה נכשלה: '+(e.message||e)});}
+    const t=txt.trim();if((!t&&!files.length)||busy||sent)return;
+    setSt({busy:'שומר…'});
+    try{
+      const up=await reqUploadAll(files,(i,n)=>setSt({busy:`מעלה קובץ ${i} מתוך ${n}…`}));
+      if(!t&&!up.ok.length)throw new Error(up.bad.join(' · '));
+      setSt({busy:'שומר…'});
+      await ensureSheetTab(REQ_TAB,REQ_HEAD);
+      await api.append(`'${REQ_TAB}'!A:H`,[['p'+Date.now()+Math.random().toString(36).slice(2,5),"'"+reqNow(),_currentUserName||'',reqCell(t),'חדש','',reqCell(up.ok.map(reqFileLine).join('\n')),'']]);
+      if(onAdded)onAdded();
+      if(up.bad.length)setSt({warn:'הפנייה נרשמה, אבל לא עלו: '+up.bad.join(' · ')+'. אפשר לצרף שוב מתוך הפנייה.'});
+      else{setSt('done');setTimeout(()=>{setOpen(false);setTxt('');setFiles([]);setSt(null);},1300);}
+    }catch(e){setSt({err:'השמירה נכשלה: '+(e.message||e)});}
   };
   return <>
-    <button onClick={()=>{setOpen(true);setSt(null);}} title="בקשות ושדרוגים לאתר — נרשמות כמשימה למיכאל"
+    <button onClick={()=>{setOpen(true);setSt(null);}} title="פנייה, שיפור או תקלה באתר"
       style={{background:'transparent',color:GOLD_PALE,border:`1px solid ${GOLD2}88`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
-      <Icon name="plus" size={14}/>בקשות לאתר</button>
+      <Icon name="plus" size={14}/>{label||'בקשות לאתר'}</button>
     {open&&ReactDOM.createPortal(
-      <div onClick={()=>{if(st!=='busy')setOpen(false);}} style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
-        <div onClick={e=>e.stopPropagation()} style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:440,direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
-          <div style={{fontFamily:SERIF,fontSize:18,fontWeight:500,color:INK,marginBottom:4}}>בקשה לאתר</div>
-          <div style={{fontSize:12.5,color:'#8a7d70',marginBottom:10}}>מה לשפר, להוסיף או לתקן? הבקשה תירשם כמשימה למיכאל.</div>
-          <textarea value={txt} onChange={e=>setTxt(e.target.value)} rows={4} autoFocus placeholder="תיאור הבקשה..."
+      <div onPaste={e=>{const fs=e.clipboardData&&e.clipboardData.files;if(fs&&fs.length&&!busy&&!sent){e.preventDefault();add(fs);}}}
+        style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:460,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
+          <div style={{fontFamily:SERIF,fontSize:18,fontWeight:500,color:INK,marginBottom:4}}>פנייה חדשה</div>
+          <div style={{fontSize:12.5,color:'#8a7d70',marginBottom:10}}>מה לשפר, להוסיף או לתקן?</div>
+          <textarea value={txt} onChange={e=>setTxt(e.target.value)} rows={4} autoFocus disabled={busy||sent} placeholder="תיאור הפנייה, ובאיזה מסך זה..."
             style={{width:'100%',boxSizing:'border-box',padding:'10px 12px',borderRadius:10,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',outline:'none',resize:'vertical',lineHeight:1.5}}/>
-          {st&&st.err&&<div style={{fontSize:12.5,color:'#b91c1c',marginTop:6}}>{st.err}</div>}
-          {st==='done'&&<div style={{fontSize:13,color:'#15803d',marginTop:6,fontWeight:600}}>הבקשה נרשמה ✓</div>}
-          <div style={{display:'flex',gap:8,marginTop:14,justifyContent:'flex-start'}}>
-            <button onClick={send} disabled={!txt.trim()||st==='busy'||st==='done'} style={{background:INK,color:GOLD_PALE,border:'none',borderRadius:9,padding:'9px 20px',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit',opacity:(!txt.trim()||st==='busy'||st==='done')?0.55:1}}>{st==='busy'?'שומר...':'שלח בקשה'}</button>
-            <button onClick={()=>setOpen(false)} disabled={st==='busy'} style={{background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontFamily:'inherit'}}>ביטול</button>
+          {!sent&&<label style={{display:'inline-block',marginTop:10,border:`1.5px dashed ${GOLD}`,color:GOLD3,borderRadius:9,padding:'8px 14px',cursor:busy?'default':'pointer',fontSize:13,fontWeight:600}}>
+            צרף תמונה או קובץ
+            <input type="file" multiple disabled={busy} onChange={e=>{add(e.target.files);e.target.value='';}} style={{display:'none'}}/>
+          </label>}
+          {!sent&&<span style={{fontSize:11.5,color:'#a89c90',marginRight:8}}>עד {REQ_MAX_MB}MB לקובץ · אפשר גם להדביק צילום מסך</span>}
+          {files.length>0&&<div style={{marginTop:8,display:'flex',flexDirection:'column',gap:4}}>{files.map((x,i)=>
+            <div key={i} style={{display:'flex',alignItems:'center',gap:8,fontSize:12.5,color:'#5a4e44',background:'#faf6ee',borderRadius:8,padding:'5px 10px'}}>
+              <span style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.name||'קובץ'}</span>
+              {!busy&&!sent&&<button onClick={()=>setFiles(a=>a.filter((_,k)=>k!==i))} aria-label="הסר קובץ" style={{background:'none',border:'none',color:'#b91c1c',cursor:'pointer',fontSize:17,lineHeight:1}}>×</button>}
+            </div>)}</div>}
+          {st&&st.err&&<div style={{fontSize:12.5,color:'#b91c1c',marginTop:8}}>{st.err}</div>}
+          {st&&st.warn&&<div style={{fontSize:12.5,color:'#92400e',marginTop:8,lineHeight:1.5}}>{st.warn}</div>}
+          {st==='done'&&<div style={{fontSize:13,color:'#15803d',marginTop:8,fontWeight:600}}>הפנייה נרשמה ✓</div>}
+          <div style={{display:'flex',gap:8,marginTop:14}}>
+            {!sent&&<button onClick={send} disabled={(!txt.trim()&&!files.length)||busy} style={{background:INK,color:GOLD_PALE,border:'none',borderRadius:9,padding:'9px 20px',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit',opacity:((!txt.trim()&&!files.length)||busy)?0.5:1}}>{busy?st.busy:'שלח'}</button>}
+            <button onClick={close} disabled={busy} style={{background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontFamily:'inherit'}}>{sent?'סגור':'ביטול'}</button>
           </div>
         </div>
       </div>,document.body)}
   </>;
+}
+// מסך "פניות ושיפורים": כולם רואים, פותחים ומצרפים קבצים; סטטוס ותשובה — מיכאל
+function RequestsView({requests,onReload,isMobile}){
+  const [flt,setFlt]=React.useState('פתוחות');
+  const [busy,setBusy]=React.useState('');
+  const [err,setErr]=React.useState('');
+  const [ans,setAns]=React.useState({});   // מזהה → טקסט תשובה בעריכה
+  React.useEffect(()=>{onReload();},[]);// eslint-disable-line
+  const canEdit=_currentUserName==='מיכאל';
+  const run=async(id,fn)=>{setBusy(id);setErr('');try{await fn();await onReload();return true;}catch(e){setErr(e.message||String(e));return false;}finally{setBusy('');}};
+  const attach=(r,list)=>{const a=Array.from(list||[]);if(!a.length)return;
+    run(r.id,async()=>{const up=await reqUploadAll(a);
+      if(up.ok.length)await reqUpdate(r.id,c=>({files:[c.files,...up.ok.map(reqFileLine)].filter(Boolean).join('\n')}));
+      if(up.bad.length){if(up.ok.length)await onReload();throw new Error('לא עלו: '+up.bad.join(' · '));}});};
+  const list=[...(requests||[])].reverse(),openN=list.filter(x=>x.status!=='בוצע').length;
+  const show=list.filter(x=>flt==='הכול'||(flt==='בוצעו'?x.status==='בוצע':x.status!=='בוצע'));
+  const small={background:'#fff',border:'1px solid #ddd0bb',color:'#5a4e44',borderRadius:8,padding:'6px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'};
+  const endEdit=id=>setAns(a=>{const n={...a};delete n[id];return n;});
+  return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
+    <PageHero isMobile={isMobile} flat title="פניות ושיפורים" subtitle={requests?(openN?(openN===1?'פנייה פתוחה אחת':openN+' פניות פתוחות'):'אין פניות פתוחות'):'טוען…'} actions={<SiteRequestButton onAdded={onReload} label="פנייה חדשה"/>}/>
+    <div style={{display:'flex',gap:8,marginBottom:14}}>{['פתוחות','בוצעו','הכול'].map(k=>
+      <button key={k} onClick={()=>setFlt(k)} style={{...small,background:flt===k?INK:'#fff',color:flt===k?GOLD_PALE:'#5a4e44'}}>{k}</button>)}</div>
+    {err&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
+    {requests&&!show.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>אין כאן פניות</div>}
+    {show.map(r=>{const c=REQ_ST[r.status],ed=ans[r.id]!==undefined,bz=busy===r.id;
+      return <div key={r.id} data-req={r.id} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:12,opacity:bz?0.6:1}}>
+        <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:8}}>
+          <b style={{fontSize:14,color:INK}}>{r.by||'—'}</b><span style={{fontSize:12,color:'#8a7d70'}}>{r.date}</span>
+          <span style={{marginRight:'auto'}}>{canEdit
+            ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הפנייה" onChange={e=>{const v=e.target.value;run(r.id,()=>reqUpdate(r.id,()=>({status:v})));}} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'5px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>{Object.keys(REQ_ST).map(k=><option key={k}>{k}</option>)}</select>
+            :<span style={{background:c.bg,color:c.fg,borderRadius:20,padding:'5px 14px',fontSize:12.5,fontWeight:600}}>{r.status}</span>}</span>
+        </div>
+        {r.text&&<div style={{fontSize:14.5,color:INK,lineHeight:1.6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>}
+        {reqFiles(r.files).length>0&&<div style={{display:'flex',flexWrap:'wrap',gap:6,marginTop:10}}>{reqFiles(r.files).map((x,i)=>
+          <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" style={{fontSize:12.5,color:GOLD3,border:'1px solid #e6d9bd',borderRadius:8,padding:'5px 10px',textDecoration:'none',maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.name}</a>)}</div>}
+        {r.answer&&!ed&&<div style={{marginTop:10,background:'#faf6ee',borderRadius:9,padding:'9px 12px',fontSize:13.5,color:'#5a4e44',lineHeight:1.5,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><b>תשובה:</b> {r.answer}</div>}
+        {ed&&<textarea value={ans[r.id]} onChange={e=>{const v=e.target.value;setAns(a=>({...a,[r.id]:v}));}} rows={2} autoFocus placeholder="תשובה קצרה..." style={{width:'100%',boxSizing:'border-box',marginTop:10,padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:13.5,fontFamily:'inherit',resize:'vertical'}}/>}
+        <div style={{display:'flex',gap:8,marginTop:12,flexWrap:'wrap'}}>
+          <label style={small}>{bz?'שומר…':'צרף קובץ'}<input type="file" multiple disabled={!!busy} onChange={e=>{attach(r,e.target.files);e.target.value='';}} style={{display:'none'}}/></label>
+          {canEdit&&!ed&&<button style={small} disabled={!!busy} onClick={()=>setAns(a=>({...a,[r.id]:r.answer}))}>{r.answer?'ערוך תשובה':'כתוב תשובה'}</button>}
+          {ed&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={async()=>{const v=ans[r.id].trim();if(await run(r.id,()=>reqUpdate(r.id,()=>({answer:v}))))endEdit(r.id);}}>שמור תשובה</button>}
+          {ed&&<button style={small} disabled={!!busy} onClick={()=>endEdit(r.id)}>ביטול</button>}
+        </div>
+      </div>;})}
+  </div>;
 }
 // כפתור "ביקור בנכס" בפינת כרטיס התיק — בתצוגת נייד בלבד; פותח את דף הביקור עם מספר התיק מוזן
 function VisitCardButton({caseNum}){
@@ -6097,6 +6323,14 @@ function Sidebar({view,setView,user,onLogout,loading,counts,isMobile,drawerOpen,
           );
         })}
       </nav>
+      {/* פניות ושיפורים לאתר — מעל "פורמטים ועזרים" */}
+      <div style={{padding:'10px 12px',borderTop:`1px solid ${LINE}`}}>
+        <button onClick={()=>handleNav('requests')} style={{display:'flex',alignItems:'center',gap:11,width:'100%',padding:'9px 14px',border:'none',borderRadius:8,background:view==='requests'?'#f1e7cf':'transparent',cursor:'pointer',fontSize:13.5,fontWeight:view==='requests'?600:400,color:view==='requests'?INK:'#5a4e44',fontFamily:'inherit',textAlign:'right'}}>
+          <Icon name="message" size={18} stroke={1.6} color={view==='requests'?GOLD2:'#a3957f'}/>
+          <span style={{flex:1}}>פניות ושיפורים</span>
+          {counts.requests>0&&<span style={{fontSize:11.5,color:'#8f8272'}}>{counts.requests}</span>}
+        </button>
+      </div>
       {/* קיצורים — פותחים תיקייה במחשב, לא לשונית באתר (לכן מופרדים מהניווט) */}
       {!isMobile&&<div style={{padding:'10px 12px 12px',borderTop:`1px solid ${LINE}`}}>
         <div style={{fontSize:10.5,fontWeight:600,color:'#a3957f',letterSpacing:'0.06em',padding:'0 14px 6px'}}>קיצורים</div>
@@ -6228,7 +6462,7 @@ function LoginScreen({onLogin,autoLogging}){
 }
 
 // ═══════════════ DASHBOARD VIEW ══════════════════════════════════
-function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onOpenProject,messages,onlineUsers,onPostMessage,onMarkRead,onDeleteMessage,onAddGeneralTask}){
+function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onOpenProject,messages,onlineUsers,onPostMessage,onMarkRead,onDeleteMessage,onAddGeneralTask,onRequestAdded}){
   const isMobile=useIsMobile();
   const today=new Date();today.setHours(0,0,0,0);
   const in7=new Date(today);in7.setDate(in7.getDate()+7);
@@ -6382,7 +6616,7 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
       <PageHero isMobile={isMobile} title={`${greet}${userName?`, ${userName}`:''}`}
         subtitle={new Date().toLocaleDateString('he-IL',{weekday:'long',year:'numeric',month:'long',day:'numeric'})}
         actions={<>
-            {onAddGeneralTask&&<SiteRequestButton onAdd={onAddGeneralTask}/>}
+            {onRequestAdded&&<SiteRequestButton onAdded={onRequestAdded}/>}
             {(onlineUsers||[]).length>0&&(
               <div style={{display:'flex',alignItems:'center',gap:8,border:`1px solid ${GOLD2}59`,borderRadius:20,padding:'7px 14px',flexWrap:'wrap',fontSize:12,color:'#d9c79c'}}>
                 <span style={{width:7,height:7,borderRadius:'50%',background:'#4ade80',boxShadow:'0 0 0 3px rgba(74,222,128,0.18)'}}/>מחובר עכשיו:
@@ -7826,13 +8060,24 @@ function CaseDocsPanel({folderId,title,onClose,isMobile}){
 }
 function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   const [docsOpen,setDocsOpen]=React.useState(false);   // חלון "מסמכי התיק"
-  const [postCase,setPostCase]=React.useState('');      // תיק שהביקור בו נשמר זה עתה — מוצעת העברה לבדיקה לאחר ביקור
-  const [postSt,setPostSt]=React.useState(null);        // null | 'busy' | {ok} | {err}
-  const doPostVisit=async()=>{
-    if(!postCase||!onPostVisit||postSt==='busy')return;
-    setPostSt('busy');
-    try{const r=await onPostVisit(postCase);setPostSt({ok:'התיק עבר ל"בבדיקה לאחר ביקור" · משימה נפתחה לפייגי'+(r&&r.done?' · '+r.done+' משימות שלך סומנו כבוצעו':'')});}
-    catch(e){setPostSt({err:'ההעברה נכשלה: '+(e.message||e)});}
+  // חלון אחד אחרי שמירת ביקור: העברה לבדיקה (סטטוס + משימה לפייגי) ו/או עדכון ללקוח. {num,name,date,to,status,mail}; status/mail: null | 'busy' | {ok} | {err}
+  const [post,setPost]=React.useState(null);
+  const postBusy=!!post&&(post.status==='busy'||post.mail==='busy');
+  const runPost=async(which)=>{
+    if(!post||postBusy)return;
+    const cur=post,set=p=>setPost(x=>x?{...x,...p}:x);
+    if(which!=='mail'&&!(cur.status&&cur.status.ok)){
+      set({status:'busy'});
+      try{const r=await onPostVisit(cur.num);set({status:{ok:'התיק עבר ל"בבדיקה לאחר ביקור" ונפתחה משימה לפייגי'+(r&&r.done?(r.done===1?' · משימת הביקור שלך סומנה כבוצעה':' · '+r.done+' משימות ביקור שלך סומנו כבוצעו'):'')}});}
+      catch(e){set({status:{err:'שינוי הסטטוס נכשל: '+(e.message||e)}});}
+    }
+    if(which!=='status'&&cur.to.length&&!(cur.mail&&cur.mail.ok)){
+      set({mail:'busy'});
+      try{
+        const j=await postVisitMail({kind:'done',caseNum:cur.num,caseName:cur.name,recipients:cur.to,date:cur.date});
+        set({mail:j&&j.success&&j.sent?{ok:'נשלח ללקוח מייל "בוצע ביקור"'}:{err:'המייל ללקוח לא נשלח: '+((j&&j.error)||'שגיאה לא ידועה')}});
+      }catch(e){set({mail:{err:'לא התקבל אישור שהמייל נשלח — כדאי לבדוק ב"דואר יוצא" של המשרד לפני ניסיון נוסף'}});}
+    }
   };
   const me=USER_BY_EMAIL[(user?.email||'').toLowerCase()]||'';
   const p2=n=>String(n).padStart(2,'0');
@@ -7919,7 +8164,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
     const list=Array.from(e.target.files||[]); e.target.value='';
     if(!String(f.caseNum||'').trim()){setCamMsg('בחר תיק לפני העלאה');setTimeout(()=>setCamMsg(''),4000);return;}
     if(!driveFolderId){setCamMsg('לתיק זה אין תיקיית Drive — לא ניתן להעלות');setTimeout(()=>setCamMsg(''),4000);return;}
-    if(list.length)vu.add(list,driveFolderId);
+    if(list.length)vu.add(list,driveFolderId,f.caseNum);
   };
   const openCam=()=>{
     if(!String(f.caseNum||'').trim()){setCamMsg('בחר תיק לפני צילום');setTimeout(()=>setCamMsg(''),3500);return;}
@@ -8243,7 +8488,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
 
   // מייל למזכירה על ביקור פנימי — כותרת: שם התיק המלא; גוף: תאריך ושם השמאי
   // נשלח מהשרת (מ-office@yrr.co.il); אם השרת לא זמין — נפילה לשליחה מתיבת המשתמש כמו קודם.
-  // אחריו: עדכון "בוצע ביקור" ללקוח וליועץ — אחרי חלון אישור.
+  // עדכון "בוצע ביקור" ללקוח וליועץ נשלח מהחלון שנפתח אחרי השמירה (post).
   const sendVisitEmail=async()=>{
     const subj=(matchedCase&&matchedCase.folder)||(f.caseNum||'ביקור בנכס');
     const appr=f.appraiser==='אחר'?(f.appraiserName||''):(f.appraiser||'');
@@ -8252,14 +8497,6 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       try{const j=await postVisitMail({kind:'secretary',caseName:subj,caseNum:f.caseNum||'',date:f.visitDate||'',appraiser:appr});sent=!!(j&&j.sent);}catch(_){}
       if(!sent)await api.sendEmail('office@yrr.co.il', subj,
         'בוצע ביקור בנכס.<br><br>תיק: '+subj+'<br>תאריך ביקור: '+(f.visitDate||'')+'<br>שמאי מבקר: '+appr);
-    }catch(_){}
-    try{
-      const recipients=caseMailRecipients(matchedCase);
-      if(!matchedCase||!matchedCase.folder||!f.visitDate||!recipients.length)return;
-      const ok=window.confirm('הביקור נשמר בתיק:\n"'+matchedCase.folder+'"\n\nתאריך ביקור: '+f.visitDate+'\n\n'
-        +'יישלח עדכון "בוצע ביקור" ל: '+recipients.join(', ')+'\nמאת: office@yrr.co.il\n\nהאם לשלוח?');
-      if(!ok)return;
-      await sendVisitMailAndReport({kind:'done',caseNum:String(f.caseNum||'').trim(),caseName:matchedCase.folder,recipients,date:f.visitDate});
     }catch(_){}
   };
   const save=async()=>{
@@ -8308,7 +8545,8 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
         setMsg(queued
           ?'נשמר במכשיר — יסונכרן אוטומטית כשיחזור האינטרנט'
           :((editRow?'הביקור עודכן ✓':'הביקור נשמר ✓')+' · הדוח מופק ונשמר לתיקיית "ביקור בנכס"'));
-        if(!editRow&&onPostVisit&&String(f.caseNum||'').trim()){setPostCase(String(f.caseNum).trim());setPostSt(null);}
+        if(!editRow&&onPostVisit&&String(f.caseNum||'').trim())setPost({num:String(f.caseNum).trim(),name:(matchedCase&&matchedCase.folder)||'',date:f.visitDate||'',queued,
+          to:!queued&&matchedCase&&matchedCase.folder&&f.visitDate?caseMailRecipients(matchedCase):[],status:null,mail:null});
         clearDraft();setF(blankForm());setEditRow(null);setEditOldDate('');
         window.scrollTo({top:0,behavior:'smooth'});
         setTimeout(()=>setMsg(''),4500);
@@ -8332,20 +8570,34 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
           {docsOpen&&<CaseDocsPanel folderId={fid} title={matchedCase.folder||('תיק '+f.caseNum)} isMobile={isMobile} onClose={()=>setDocsOpen(false)}/>}
         </>;
       })()}
-      {postCase&&<div style={{background:'#fff',border:`1.5px solid ${GOLD2}`,borderRadius:12,padding:'14px 16px',marginBottom:14,boxShadow:'0 2px 10px rgba(0,0,0,0.06)'}}>
-        <div style={{fontSize:14.5,fontWeight:700,color:INK,marginBottom:4}}>הביקור בתיק {postCase} נשמר</div>
-        {postSt&&postSt.ok
-          ? <div style={{fontSize:13.5,color:'#15803d',fontWeight:600}}>✓ {postSt.ok}</div>
-          : <>
-            <div style={{fontSize:12.5,color:'#7a6a58',marginBottom:10,lineHeight:1.5}}>לחיצה אחת: סטטוס "בבדיקה לאחר ביקור", תאריך לביצוע היום, משימת הביקור שלך מסומנת כבוצעה, ונפתחת לפייגי משימה "לבדיקה לאחר ביקור".</div>
-            <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
-              <button onClick={doPostVisit} disabled={postSt==='busy'} style={{background:GOLD,color:'#1a0e00',border:'none',borderRadius:10,padding:'10px 18px',fontSize:14.5,fontWeight:700,cursor:postSt==='busy'?'default':'pointer',fontFamily:'inherit',opacity:postSt==='busy'?0.6:1}}>{postSt==='busy'?'מעביר…':'העבר לבדיקה לאחר ביקור'}</button>
-              <button onClick={()=>{setPostCase('');setPostSt(null);}} style={{background:'transparent',color:'#7a6a58',border:'1px solid #ddd0bb',borderRadius:10,padding:'9px 14px',fontSize:13.5,cursor:'pointer',fontFamily:'inherit'}}>לא עכשיו</button>
+      {post&&ReactDOM.createPortal((()=>{
+        const stOk=!!(post.status&&post.status.ok),mlOk=!!(post.mail&&post.mail.ok),canMail=post.to.length>0;
+        const all=stOk&&(mlOk||!canMail),both=canMail&&!stOk&&!mlOk;
+        const btn=(main)=>({width:'100%',minHeight:46,borderRadius:10,padding:'11px 16px',fontSize:15,fontWeight:main?700:600,fontFamily:'inherit',cursor:postBusy?'default':'pointer',opacity:postBusy?0.6:1,
+          background:main?GOLD:'#fff',color:main?'#1a0e00':INK,border:main?'none':'1px solid #ddd0bb'});
+        const line=(x,busyTxt)=>!x?null:x==='busy'?<div style={{fontSize:13.5,color:'#92400e',display:'flex',alignItems:'center',gap:8}}><Spinner size={14} color="#92400e"/>{busyTxt}</div>
+          :<div style={{fontSize:13.5,fontWeight:600,lineHeight:1.5,color:x.ok?'#15803d':'#dc2626'}}>{x.ok?'✓ '+x.ok:x.err}</div>;
+        return <div data-postvisit="1" style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+          <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:420,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',gap:10}}>
+              <div style={{fontFamily:SERIF,fontSize:19,fontWeight:500,color:INK}}>{post.queued?'הביקור נשמר במכשיר ✓':'הביקור נשמר ✓'}</div>
+              <button onClick={()=>setPost(null)} disabled={postBusy} aria-label="סגור" style={{background:'none',border:'none',fontSize:26,lineHeight:1,color:'#8a7d70',cursor:'pointer',padding:'0 6px 6px'}}>×</button>
             </div>
-            {postSt&&postSt.err&&<div style={{fontSize:13,color:'#dc2626',marginTop:8,fontWeight:600}}>{postSt.err}</div>}
-          </>}
-        {postSt&&postSt.ok&&<button onClick={()=>{setPostCase('');setPostSt(null);}} style={{marginTop:8,background:'transparent',color:'#7a6a58',border:'none',fontSize:12.5,cursor:'pointer',fontFamily:'inherit',textDecoration:'underline',padding:0}}>סגור</button>}
-      </div>}
+            <div style={{fontSize:13.5,color:'#5a4e44',margin:'4px 0 12px',lineHeight:1.5}}>{post.name||('תיק '+post.num)}</div>
+            {!all&&<div style={{fontSize:12.5,color:'#7a6a58',lineHeight:1.6,marginBottom:12,background:'#faf6ee',borderRadius:9,padding:'9px 12px'}}>
+              <div><b>סטטוס:</b> "בבדיקה לאחר ביקור", ומשימה לפייגי</div>
+              <div><b>מייל ללקוח:</b> {canMail?<>"בוצע ביקור" אל <span style={{direction:'ltr',unicodeBidi:'isolate',wordBreak:'break-all'}}>{post.to.join(', ')}</span></>:post.queued?'הביקור עוד לא סונכרן — לא ניתן לשלוח עכשיו':'אין כתובת מייל בתיק'}</div>
+            </div>}
+            <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:post.status||post.mail?12:0}}>{line(post.status,'משנה סטטוס…')}{line(post.mail,'שולח מייל…')}</div>
+            <div style={{display:'flex',flexDirection:'column',gap:8}}>
+              {both&&<button onClick={()=>runPost('all')} disabled={postBusy} style={btn(true)}>כן להכול</button>}
+              {!stOk&&<button onClick={()=>runPost('status')} disabled={postBusy} style={btn(!both)}>{both?'רק סטטוס':'שנה סטטוס'}</button>}
+              {canMail&&!mlOk&&<button onClick={()=>runPost('mail')} disabled={postBusy} style={btn(stOk)}>{both?'רק מייל ללקוח':'שלח מייל ללקוח'}</button>}
+              {all&&<button onClick={()=>setPost(null)} style={btn(true)}>סיום</button>}
+            </div>
+          </div>
+        </div>;
+      })(),document.body)}
       {camMsg&&<div style={{position:'fixed',top:isMobile?70:84,left:14,zIndex:460,background:'#1a1510',color:'#fff',padding:'8px 12px',borderRadius:9,fontSize:12,maxWidth:230,boxShadow:'0 4px 14px rgba(0,0,0,0.25)'}}>{camMsg}</div>}
       {camOpen&&<div style={{position:'fixed',inset:0,zIndex:2000,background:'#000',display:'flex',flexDirection:'column'}}>
         <video ref={videoRef} autoPlay playsInline muted style={{flex:1,width:'100%',height:'100%',objectFit:'cover',background:'#000'}}/>
@@ -8409,7 +8661,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
               <div style={{marginTop:12,padding:'9px 12px',borderRadius:10,fontSize:13.5,fontWeight:600,display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',
                 background:active?'#fffbeb':failed?'#fef2f2':'#f0fdf4',border:`1px solid ${active?'#fde68a':failed?'#fecaca':'#bbf7d0'}`,color:active?'#92400e':failed?'#b91c1c':'#166534'}}>
                 {active>0&&<Spinner size={15} color="#92400e"/>}
-                <span>{active>0?`מעלה… ${done+exists} מתוך ${n} ב-Drive — לא לסגור את האתר`:`${done+exists} מתוך ${n} נמצאים ב-Drive`}{exists>0?` (${exists} כבר היו בתיקייה)`:''}{failed>0?` · ${failed} לא עלו`:''}</span>
+                <span>{active>0?`מעלה… ${done+exists} מתוך ${n} ב-Drive — אפשר לשמור ולהמשיך לתיק הבא`:`${done+exists} מתוך ${n} נמצאים ב-Drive`}{exists>0?` (${exists} כבר היו בתיקייה)`:''}{failed>0?` · ${failed} לא עלו`:''}</span>
                 {!active&&retriable&&<button onClick={()=>vu.retry(driveFolderId)} style={{background:'#fff',border:'1px solid #fca5a5',color:'#b91c1c',borderRadius:8,padding:'5px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>נסה שוב את מה שלא עלה</button>}
               </div>
               <div style={{display:'flex',flexWrap:'wrap',gap:8,marginTop:10}}>
@@ -8802,11 +9054,22 @@ function App(){
     await api.put(`'ניהול תיקים'!X${minRow}:X${maxRow}`,values);
     setManaged(ms=>ms.map(c=>({...c,folderLink:buildFolderPath(basePath,c.folder,c.status)})));
   },[managed]);
+  // פניות ושיפורים לאתר — נטענות בכניסה, כל 2 דקות, ואחרי כל שינוי
+  const [requests,setRequests]=React.useState(null);
+  const loadRequests=React.useCallback(async()=>{if(!api.token)return;try{setRequests(await reqLoad());}catch(e){console.warn('טעינת פניות נכשלה:',e);}},[]);
+  React.useEffect(()=>{
+    if(!token){setRequests(null);return;}
+    loadRequests();
+    const id=setInterval(()=>{if(!document.hidden)loadRequests();},120000);
+    return()=>clearInterval(id);
+  },[!!token,loadRequests]);// eslint-disable-line
+  React.useEffect(()=>{if(token)vu.restore();},[!!token]);// eslint-disable-line — קבצי ביקור שלא הספיקו לעלות בפעם הקודמת
   const counts=React.useMemo(()=>({
     active:projects.filter(p=>p.status&&!CLIENT_STATUSES.includes(p.status)&&p.status!=='הסתיים'&&p.status!=='בוטל').length,
     client:projects.filter(p=>CLIENT_STATUSES.includes(p.status)).length,
     managed:managed.length,
-  }),[projects,managed]);
+    requests:(requests||[]).filter(r=>r.status!=='בוצע').length,
+  }),[projects,managed,requests]);
   // ── כניסה שקטה אוטומטית בפתיחת האפליקציה ──
   React.useEffect(()=>{
     const hint=localStorage.getItem('rrUserHint');
@@ -8879,13 +9142,15 @@ function App(){
         height:'100vh',
         paddingBottom:isMobile?68:0,
       }}>
+        <UploadBar isMobile={isMobile}/>
         {error&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 24px',fontSize:13}}>{error}</div>}
-        {view==='home'&&<DashboardView projects={projects} closedTasks={closedTasks} managed={managed} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
+        {view==='home'&&<DashboardView onRequestAdded={loadRequests} projects={projects} closedTasks={closedTasks} managed={managed} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
         {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managed} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
         {view==='clients'&&<ClientView projects={projects} managed={managed} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
         {view==='managed'&&<ManagedView cases={managed} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject} caseOpenTick={caseOpenTick}/>}
         {view==='tasks'&&<TasksView projects={projects} closedTasks={closedTasks} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
         {view==='visit'&&<VisitFormView managed={managed} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
+        {view==='requests'&&<RequestsView requests={requests} onReload={loadRequests} isMobile={isMobile}/>}
         {view==='reports'&&<ReportsView managed={managed} projects={projects}/>}
         {view==='settings'&&<SettingsView settings={settings} onSetting={onSetting} user={user} managed={managed} onUpdateFolderLinks={handleUpdateFolderLinks}/>}
       </div>
