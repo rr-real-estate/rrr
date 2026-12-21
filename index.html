@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v195'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v196'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -5343,7 +5343,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
 }
 
 // ═══════════════ PROJECTS VIEW (kanban groups) ═══════════════════
-function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,settings,onDelete,autoOpenRow,onAutoOpenConsumed,autoOpenSearch,onAutoOpenSearchConsumed,isMobile}){
+function ProjectsView({prelimTasks,onOpenPrelim,projects,closedTasks,onUpdate,user,managed,onUpdateCase,settings,onDelete,autoOpenRow,onAutoOpenConsumed,autoOpenSearch,onAutoOpenSearchConsumed,isMobile}){
   const [search,setSearch]=useState('');
   const [personFilter,setPersonFilter]=useState('');
   const [daysFilter,setDaysFilter]=useState('all');
@@ -5431,6 +5431,17 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
     if(personFilter==='פייגי')arr=arr.filter(p=>p.feigi);
     return arr;
   },[closedTasks,search,personFilter,onlyNoTask,managed,visitMode]);
+  // בדיקות מקדמיות שיש בהן משימה פתוחה — קבוצה בראש המסך; לחיצה פותחת את מסך "בדיקות מקדמיות"
+  const prelimShown=useMemo(()=>{
+    let arr=[...(prelimTasks||[])];
+    const q=search.trim().toLowerCase();
+    if(q)return arr.filter(p=>String(p.name||'').toLowerCase().includes(q));
+    if(onlyNoTask||visitMode)return [];
+    if(personFilter==='יוסי')arr=arr.filter(p=>p.yossi);
+    if(personFilter==='מיכאל')arr=arr.filter(p=>p.michael);
+    if(personFilter==='פייגי')arr=arr.filter(p=>p.feigi);
+    return arr;
+  },[prelimTasks,search,personFilter,onlyNoTask,visitMode]);
 
   // תיקי "ממתין ללקוח" שיש בהם משימה פתוחה — קבוצה נפרדת בתחתית המסך; לא נספרים כפעילים.
   // (בחיפוש הם כבר מופיעים בקבוצות הסטטוס הרגילות, ולכן הקבוצה הזו ריקה אז.)
@@ -5635,12 +5646,17 @@ function ProjectsView({projects,closedTasks,onUpdate,user,managed,onUpdateCase,s
       })()}
 
       {/* תיקים סגורים עם משימה פתוחה — קבוצה נפרדת בראש המסך */}
+      {viewMode==='cards'&&prelimShown.length>0&&(
+        <StatusGroup label="בדיקות מקדמיות — עם משימה פתוחה" dot={PRELIM_C} count={prelimShown.length} isOpen={!collapsed.__prelimTasks} onToggle={()=>toggle('__prelimTasks')} isMobile={isMobile}>
+          {prelimShown.map(p=>(<ProjectCard key={p._row} project={p} driveLink={p._mc?.driveFolderLink||''} caseInfo={p._mc} onClick={()=>onOpenPrelim&&onOpenPrelim()}/>))}
+        </StatusGroup>
+      )}
       {viewMode==='cards'&&closedShown.length>0&&(
         <StatusGroup label="תיקים סגורים עם משימה פתוחה" dot="#4a8c5e" count={closedShown.length} isOpen={!collapsed.__closedTasks} onToggle={()=>toggle('__closedTasks')} isMobile={isMobile}>
           {closedShown.map(p=>{const _mc=(managed||[]).find(c=>c._row===p._row);return(<ProjectCard key={p._row} project={p} driveLink={_mc?.driveFolderLink||''} caseInfo={_mc} onClick={e=>{const r=e?.currentTarget?.getBoundingClientRect();setPanelAnchor(r?{top:r.bottom,left:r.left,width:r.width}:null);setPanelProject(p);}} showPdf/>);})}
         </StatusGroup>
       )}
-      {viewMode==='cards'&&Object.keys(groups).length===0?((closedShown.length>0||waitingShown.length>0)?null:
+      {viewMode==='cards'&&Object.keys(groups).length===0?((closedShown.length>0||waitingShown.length>0||prelimShown.length>0)?null:
         <div style={{padding:60,textAlign:'center',color:'#9a8e84'}}>
           <div style={{fontSize:48,marginBottom:12}}>🔍</div><div>לא נמצאו תיקים</div>
         </div>
@@ -9791,7 +9807,7 @@ function App(){
         <MailAskHost/>
         {error&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 24px',fontSize:13}}>{error}</div>}
         {view==='home'&&<DashboardView onRequestAdded={loadRequests} projects={projects} closedTasks={closedPlus} managed={managedCases} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
-        {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managedCases} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
+        {view==='projects'&&<ProjectsView prelimTasks={prelims.filter(p=>!p._done&&projHasTask(p))} onOpenPrelim={()=>setView('prelim')} projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managedCases} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
         {view==='clients'&&<ClientView projects={projects} managed={managedCases} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
         {view==='managed'&&<ManagedView cases={managedCases} rowCount={managed.length} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject} caseOpenTick={caseOpenTick}/>}
         {view==='tasks'&&<TasksView projects={projects} closedTasks={closedPlus} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
