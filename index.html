@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v194'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v195'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -8204,10 +8204,9 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
             <div><div style={lbl}>מחיר חוזה</div><input value={f.price} onChange={e=>set('price',e.target.value)} style={iS}/></div>
             <div><div style={lbl}>מי בודק{who.length>1&&<span style={{color:'#9a8e84',fontWeight:400}}> · משותפת</span>}</div><div style={{display:'flex',gap:7,flexWrap:'wrap',paddingTop:3}}>{pills(who,setWho)}</div></div>
           </div>
-          <div style={{marginBottom:12}}><div style={lbl}>מה לבדוק</div><input value={f.what} onChange={e=>set('what',e.target.value)} style={iS} placeholder='האם מגיעים למחיר החוזה, לפי מ"ר נטו'/></div>
+          <div style={{marginBottom:12}}><div style={lbl}>מה לבדוק</div><input value={f.what} onChange={e=>set('what',e.target.value)} style={iS}/></div>
           <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
             <button onClick={create} disabled={busy} style={{background:busy?'#c8bfb5':GOLD,color:'#fff',border:'none',borderRadius:10,padding:'10px 24px',cursor:busy?'default':'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit'}}>{busy?'שומר…':'פתח בדיקה'}</button>
-            <span style={{fontSize:12,color:'#9a8e84'}}>בלי מספר תיק. נוצרת תיקייה ב"{PRELIM_DIR}".</span>
           </div>
         </div>}
 
