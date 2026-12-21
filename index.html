@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v190'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v191'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -2000,7 +2000,7 @@ function NoteEntryEditor({entry,isLast,onCommit,onOff,style}){
           {entry.user&&<span style={{color:overdue?'#dc2626':'#7a6a58'}}>· {entry.user}</span>}
           {overdue&&<span style={{background:'#fee2e2',color:'#dc2626',padding:'1px 7px',borderRadius:10,fontWeight:700}}>⚠️ {diff} ימים</span>}
           {onOff&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={onOff}
-            style={{marginRight:'auto',background:'transparent',border:'none',color:'#9a8e84',fontSize:11,fontWeight:400,cursor:'pointer',padding:0,textDecoration:'underline'}}>לא רלוונטי</button>}
+            style={{marginRight:'auto',background:'#fff',border:'1px solid #ddd0bb',borderRadius:8,color:'#5a4e44',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',padding:'5px 12px',whiteSpace:'nowrap'}}>לא רלוונטי</button>}
         </div>
       )}
     </div>
@@ -3076,6 +3076,14 @@ async function reqUpdate(id,fn){
   const n={...cur,...fn(cur)};
   await api.put(`'${REQ_TAB}'!E${cur._row}:H${cur._row}`,[[n.status,reqCell(n.answer),reqCell(n.files),"'"+reqNow()]]);
 }
+// עריכת נוסח הפנייה (v191): עמודה D בלבד + "עודכן"; השורה מאותרת מחדש לפי המזהה
+async function reqEditText(id,text){
+  const cur=(await reqLoad()).find(x=>x.id===id);
+  if(!cur)throw new Error('הפנייה לא נמצאה בגיליון');
+  if(!text&&!cur.files)throw new Error('אי אפשר להשאיר פנייה ריקה');
+  await api.put(`'${REQ_TAB}'!D${cur._row}`,[[reqCell(text)]]);
+  await api.put(`'${REQ_TAB}'!H${cur._row}`,[["'"+reqNow()]]);
+}
 async function reqUpload(file){
   if(file.size>REQ_MAX_MB*1024*1024)throw new Error('הקובץ גדול מ-'+REQ_MAX_MB+'MB');
   const data=await _blobToDataURL(file);if(!data)throw new Error('לא ניתן לקרוא את הקובץ');
@@ -3155,6 +3163,8 @@ function RequestsView({requests,onReload,isMobile}){
   const [busy,setBusy]=React.useState('');
   const [err,setErr]=React.useState('');
   const [ans,setAns]=React.useState({});   // מזהה → טקסט תשובה בעריכה
+  const [txt,setTxt]=React.useState({});   // מזהה → נוסח הפנייה בעריכה (v191)
+  const endTxt=id=>setTxt(a=>{const n={...a};delete n[id];return n;});
   React.useEffect(()=>{onReload();},[]);// eslint-disable-line
   const canEdit=_currentUserName==='מיכאל';
   const run=async(id,fn)=>{setBusy(id);setErr('');try{await fn();await onReload();return true;}catch(e){setErr(e.message||String(e));return false;}finally{setBusy('');}};
@@ -3172,7 +3182,7 @@ function RequestsView({requests,onReload,isMobile}){
       <button key={k} onClick={()=>setFlt(k)} style={{...small,background:flt===k?INK:'#fff',color:flt===k?GOLD_PALE:'#5a4e44'}}>{k}</button>)}</div>
     {err&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
     {requests&&!show.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>אין כאן פניות</div>}
-    {show.map(r=>{const c=REQ_ST[r.status],ed=ans[r.id]!==undefined,bz=busy===r.id;
+    {show.map(r=>{const c=REQ_ST[r.status],ed=ans[r.id]!==undefined,et=txt[r.id]!==undefined,mine=canEdit||(!!_currentUserName&&r.by===_currentUserName),bz=busy===r.id;
       return <div key={r.id} data-req={r.id} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:12,opacity:bz?0.6:1}}>
         <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:8}}>
           <b style={{fontSize:14,color:INK}}>{r.by||'—'}</b><span style={{fontSize:12,color:'#8a7d70'}}>{r.date}</span>
@@ -3180,13 +3190,17 @@ function RequestsView({requests,onReload,isMobile}){
             ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הפנייה" onChange={e=>{const v=e.target.value;run(r.id,()=>reqUpdate(r.id,()=>({status:v})));}} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'5px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>{Object.keys(REQ_ST).map(k=><option key={k}>{k}</option>)}</select>
             :<span style={{background:c.bg,color:c.fg,borderRadius:20,padding:'5px 14px',fontSize:12.5,fontWeight:600}}>{r.status}</span>}</span>
         </div>
-        {r.text&&<div style={{fontSize:14.5,color:INK,lineHeight:1.6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>}
+        {r.text&&!et&&<div style={{fontSize:14.5,color:INK,lineHeight:1.6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>}
+        {et&&<textarea value={txt[r.id]} onChange={e=>{const v=e.target.value;setTxt(a=>({...a,[r.id]:v}));}} rows={4} autoFocus aria-label="נוסח הפנייה" style={{width:'100%',boxSizing:'border-box',padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',resize:'vertical',lineHeight:1.5}}/>}
         {reqFiles(r.files).length>0&&<div style={{display:'flex',flexWrap:'wrap',gap:6,marginTop:10}}>{reqFiles(r.files).map((x,i)=>
           <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" style={{fontSize:12.5,color:GOLD3,border:'1px solid #e6d9bd',borderRadius:8,padding:'5px 10px',textDecoration:'none',maxWidth:240,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{x.name}</a>)}</div>}
         {r.answer&&!ed&&<div style={{marginTop:10,background:'#faf6ee',borderRadius:9,padding:'9px 12px',fontSize:13.5,color:'#5a4e44',lineHeight:1.5,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}><b>תשובה:</b> {r.answer}</div>}
         {ed&&<textarea value={ans[r.id]} onChange={e=>{const v=e.target.value;setAns(a=>({...a,[r.id]:v}));}} rows={2} autoFocus placeholder="תשובה קצרה..." style={{width:'100%',boxSizing:'border-box',marginTop:10,padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:13.5,fontFamily:'inherit',resize:'vertical'}}/>}
         <div style={{display:'flex',gap:8,marginTop:12,flexWrap:'wrap'}}>
           <label style={small}>{bz?'שומר…':'צרף קובץ'}<input type="file" multiple disabled={!!busy} onChange={e=>{attach(r,e.target.files);e.target.value='';}} style={{display:'none'}}/></label>
+          {mine&&!et&&<button style={small} disabled={!!busy} onClick={()=>setTxt(a=>({...a,[r.id]:r.text}))}>ערוך פנייה</button>}
+          {et&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={async()=>{const v=txt[r.id].trim();if(await run(r.id,()=>reqEditText(r.id,v)))endTxt(r.id);}}>שמור פנייה</button>}
+          {et&&<button style={small} disabled={!!busy} onClick={()=>endTxt(r.id)}>ביטול</button>}
           {canEdit&&!ed&&<button style={small} disabled={!!busy} onClick={()=>setAns(a=>({...a,[r.id]:r.answer}))}>{r.answer?'ערוך תשובה':'כתוב תשובה'}</button>}
           {ed&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={async()=>{const v=ans[r.id].trim();if(await run(r.id,()=>reqUpdate(r.id,()=>({answer:v}))))endEdit(r.id);}}>שמור תשובה</button>}
           {ed&&<button style={small} disabled={!!busy} onClick={()=>endEdit(r.id)}>ביטול</button>}
