@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v193'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v194'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -362,7 +362,13 @@ function parseHistoryLine(line){
 
 // ═══════════════ תיקיות במחשב ═══════════════════════════════════
 // מיפוי סטטוס → תת-תיקייה
-const FOLDER_STATUS_MAP={'הסתיים':'פרויקטים שהושלמו','בוטל':'בוטל'};
+// ── בדיקה מקדמית (v194): שורה ב"ניהול תיקים" בלי מספר תיק. הסטטוס הכללי (עמודה E) מזהה אותה; "הפוך לתיק" ממלא מספר באותה שורה ──
+const PRELIM_OPEN='בדיקה מקדמית', PRELIM_DONE='בדיקה מקדמית - הסתיימה', PRELIM_DIR='בדיקות מקדמיות', PRELIM_C='#8c6239';
+const isPrelimStatus=s=>s===PRELIM_OPEN||s===PRELIM_DONE;
+// מחיר החוזה ותוצאת הבדיקה נשמרים כשורות "תווית: ערך" בהערות, ועוברים עם התיק כשהופכים אותה לתיק
+function prelimNote(notes,label){const l=String(notes||'').split('\n').map(x=>x.trim()).find(x=>x.startsWith(label+':'));return l?l.slice(label.length+1).trim():'';}
+function prelimSetNote(notes,label,val){const ls=String(notes||'').split('\n').filter(x=>x.trim()&&!x.trim().startsWith(label+':'));if(val&&String(val).trim())ls.push(label+': '+String(val).trim());return ls.join('\n');}
+const FOLDER_STATUS_MAP={'הסתיים':'פרויקטים שהושלמו','בוטל':'בוטל',[PRELIM_OPEN]:PRELIM_DIR,[PRELIM_DONE]:PRELIM_DIR};
 // תת-התיקייה שבה אמורה לשבת תיקיית התיק לפי הסטטוס הכללי (בביצוע / ממתין → פרויקטים בביצוע)
 const statusFolder=s=>FOLDER_STATUS_MAP[s]||'פרויקטים בביצוע';
 const DRIVE_ROOT_ID='1s7jeP7cSQbvhfWHD9VSW5Jzic5MSIZQe';   // התיקייה הראשית שמכילה את שלוש תיקיות הסטטוס
@@ -1315,12 +1321,15 @@ function parseManagedCase(row,ri){
 function buildCasesFromManaged(rows){
   const all=rows||[];
   const managed=all.map((r,i)=>parseManagedCase(r,i)).filter(c=>c.caseNum||c.client);
-  const projects=all.map((r,i)=>[r,i]).filter(([r])=>!['הסתיים','בוטל'].includes(g(r,M.status)))
+  const projects=all.map((r,i)=>[r,i]).filter(([r])=>!['הסתיים','בוטל'].includes(g(r,M.status))&&!isPrelimStatus(g(r,M.status)))
     .map(([r,i])=>parseProject(r,i)).filter(p=>p.name||p._caseNum);   // תיק עם שם ריק עדיין מוצג (מזוהה לפי מספר התיק, עמודה D)
   // תיקים שהסתיימו/בוטלו ועדיין יש בהם משימה פתוחה — מוצגים רק במסכי המשימות (לא חוזרים לרשימת הפעילים)
   const closedTasks=all.map((r,i)=>[r,i]).filter(([r])=>['הסתיים','בוטל'].includes(g(r,M.status)))
     .map(([r,i])=>({...parseProject(r,i),_closed:g(r,M.status)})).filter(p=>(p.name||p._caseNum)&&projHasTask(p));
-  return {managed,projects,closedTasks};
+  // בדיקות מקדמיות — לא ברשימת הפרויקטים ולא ב"כלל התיקים"; נשארות ב-managed כדי שמספר השורה הבאה יישאר נכון
+  const prelims=all.map((r,i)=>[r,i]).filter(([r])=>isPrelimStatus(g(r,M.status)))
+    .map(([r,i])=>{const mc=parseManagedCase(r,i);return{...parseProject(r,i),_mc:mc,_prelim:true,_done:mc.status===PRELIM_DONE,_closed:PRELIM_OPEN};});
+  return {managed,projects,closedTasks,prelims};
 }
 
 function parseMsg(row,i){
@@ -6157,7 +6166,7 @@ function ManagedPanel({cas,onClose,onSave,onDelete,onDeleteProject,allCases,addP
 }
 
 // ═══════════════ ADD CASE MODAL ══════════════════════════════════
-function AddCaseModal({onClose,onAdd,cases}){
+function AddCaseModal({onClose,onAdd,cases,initial,title}){
   const nextNum=React.useMemo(()=>{
     const nums=(cases||[]).map(c=>Number(c.caseNum)||0).filter(n=>n>0);
     return nums.length?Math.max(...nums)+1:'';
@@ -6165,7 +6174,7 @@ function AddCaseModal({onClose,onAdd,cases}){
   const today=new Date().toISOString().split('T')[0];
   const [form,setForm]=useState({caseNum:String(nextNum),client:'',city:'',street:'',houseNum:'',aptNum:'',
     purpose:'',propType:'',bank:'',advisor:'',phone:'',email:'',advisorPhone:'',advisorEmail:'',
-    openDate:today,status:'בביצוע',fee:'',rights:'',block:'',parcel:'',subParcel:'',xName:'',xPhone:'',xEmail:'',xNote:''});
+    openDate:today,status:'בביצוע',fee:'',rights:'',block:'',parcel:'',subParcel:'',xName:'',xPhone:'',xEmail:'',xNote:'',...(initial||{})});
   const [saving,setSaving]=useState(false);
   const [err,setErr]=useState('');
   const [errors,setErrors]=useState({});
@@ -6267,7 +6276,7 @@ function AddCaseModal({onClose,onAdd,cases}){
     <div style={{position:'fixed',inset:0,zIndex:700,background:'rgba(0,0,0,0.5)',display:'flex',alignItems:'center',justifyContent:'center',padding:20}}>
       <div style={{background:'#fff',borderRadius:20,padding:28,width:'100%',maxWidth:620,maxHeight:'92vh',overflow:'auto',boxShadow:'0 24px 60px rgba(0,0,0,0.3)',animation:'fadeIn 0.2s ease'}}>
         <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:20}}>
-          <h2 style={{fontFamily:SERIF,fontSize:21,fontWeight:500,color:INK}}>הוסף תיק חדש</h2>
+          <h2 style={{fontFamily:SERIF,fontSize:21,fontWeight:500,color:INK}}>{title||'הוסף תיק חדש'}</h2>
           <button onClick={onClose} style={{background:'#f0ebe3',border:'none',borderRadius:8,width:32,height:32,fontSize:18,cursor:'pointer',color:'#6b5e50',display:'flex',alignItems:'center',justifyContent:'center'}}>×</button>
         </div>
         {err&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 14px',borderRadius:8,fontSize:14,marginBottom:14}}>{err}</div>}
@@ -6354,7 +6363,7 @@ function AddCaseModal({onClose,onAdd,cases}){
 }
 
 // ═══════════════ MANAGED CASES VIEW ══════════════════════════════
-function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteCase,onDeleteProject,initialSearch,onSearchConsumed,isMobile,user,settings,onUpdate,caseOpenTick}){
+function ManagedView({cases,rowCount,onUpdateCase,onAddCase,addProject,projects,onDeleteCase,onDeleteProject,initialSearch,onSearchConsumed,isMobile,user,settings,onUpdate,caseOpenTick}){
   const [search,setSearch]=useState('');
   const [filters,setFilters]=useState({status:'',bank:'',city:'',purpose:'',propType:'',advisor:'',block:'',parcel:''});
   useEffect(()=>{
@@ -6455,7 +6464,7 @@ function ManagedView({cases,onUpdateCase,onAddCase,addProject,projects,onDeleteC
         if(form.status==='בביצוע')row[PU.status]='ממתין לקבלת מסמכים';
         const _bp2=localStorage.getItem('folderBasePath')||'';
         if(_bp2&&folder){row[M.folderLink]=buildFolderPath(_bp2,folder,form.status||'');}
-        const newRowNum=cases.length+2;
+        const newRowNum=(rowCount||cases.length)+2;   // rowCount כולל גם בדיקות מקדמיות, שאינן מוצגות כאן
         await api.put(`'ניהול תיקים'!A${newRowNum}:BA${newRowNum}`,[row]);
         if(CONTACT_KEYS.some(k=>String(form[k]||'').trim())){
           try{await putCaseContact(newRowNum,form);}
@@ -6671,6 +6680,7 @@ function Sidebar({view,setView,user,onLogout,loading,counts,isMobile,drawerOpen,
     {id:'projects',icon:'folder',label:'פרויקטים בביצוע',count:counts.active},
     {id:'clients',icon:'hourglass',label:'ממתין ללקוח',count:counts.client},
     {id:'managed',icon:'archive',label:'כלל התיקים',count:counts.managed},
+    {id:'prelim',icon:'search',label:'בדיקות מקדמיות',count:counts.prelim||undefined},
     {id:'tasks',icon:'checkCircle',label:'משימות'},
     {id:'visit',icon:'building',label:'ביקור בנכס'},
     {id:'reports',icon:'chart',label:'דוחות'},
@@ -7080,7 +7090,7 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
                     const rowBg=isOverdue?'#fdf2f2':isToday?'#fdf6ee':p._daysLeft!==null?'#faf8f4':'#fff';
                     const rowBgHover=isOverdue?'#fbe6e4':isToday?'#f9ecdb':p._daysLeft!==null?'#f2ede4':'#f5f1e8';
                     return(
-                      <div key={p._row} onClick={()=>p._closed?onSetView('tasks'):(onOpenProject&&onOpenProject(p._row))}
+                      <div key={p._row} onClick={()=>p._prelim?onSetView('prelim'):p._closed?onSetView('tasks'):(onOpenProject&&onOpenProject(p._row))}
                         style={{display:'flex',alignItems:'flex-start',gap:12,padding:'12px 20px',
                           borderBottom:i<myTasks.length-1?'1px solid #f0ebe2':'none',
                           borderRight:`3px solid ${borderColor}`,
@@ -8051,6 +8061,220 @@ function GoogleConnectivityCheck({sec,secTitle}){
 }
 
 // ═══════════════ TASKS VIEW (משימות) ════════════════════════════
+// ═══════════════ בדיקות מקדמיות (v194) ═══════════════════════════
+// בדיקה = שורה ב"ניהול תיקים" בלי מספר תיק, סטטוס כללי "בדיקה מקדמית". התיקייה: "בדיקות מקדמיות\עיר - רחוב מספר - לקוח".
+// "הפוך לתיק" פותח את טופס התיק הרגיל, כותב לאותה שורה (המשימות וההערות נשארות), וה-Apps Script מעביר ומשנה את שם התיקייה.
+function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onCompleteTask,onUpdate}){
+  const USERS=['יוסי','מיכאל','פייגי'];
+  const UF={'יוסי':'yossi','מיכאל':'michael','פייגי':'feigi'};
+  const uColor={'יוסי':'#607060','מיכאל':GOLD3,'פייגי':'#5a5048'};
+  const empty={client:'',city:'',street:'',phone:'',price:'',what:''};
+  const [showForm,setShowForm]=React.useState(false);
+  const [f,setF]=React.useState(empty);
+  const [who,setWho]=React.useState([]);
+  const [busy,setBusy]=React.useState(false);
+  const [err,setErr]=React.useState('');
+  const [msg,setMsg]=React.useState('');
+  const [finishRow,setFinishRow]=React.useState(null);
+  const [result,setResult]=React.useState('');
+  const [taskRow,setTaskRow]=React.useState(null);
+  const [taskWho,setTaskWho]=React.useState([]);
+  const [taskText,setTaskText]=React.useState('');
+  const [convert,setConvert]=React.useState(null);
+  const bp=React.useMemo(()=>localStorage.getItem('folderBasePath')||'',[]);
+  const todayHe=()=>{const d=new Date();const p2=n=>String(n).padStart(2,'0');return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
+  const set=(k,v)=>{setF(o=>({...o,[k]:['client','city','street'].includes(k)?fixFolderPart(v):v}));setErr('');};
+  const pathOf=p=>bp?buildFolderPath(bp,p.name,PRELIM_OPEN):'';
+  const openList=prelims.filter(p=>!p._done);
+  const doneList=prelims.filter(p=>p._done).sort((a,b)=>b._row-a._row);
+  const post=body=>fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(body)}).catch(()=>{});
+  const flash=t=>{setMsg(t);setTimeout(()=>setMsg(''),3000);};
+
+  const create=async()=>{
+    const client=f.client.trim(),city=f.city.trim(),street=f.street.trim();
+    if(!client||!city||!street){setErr('חובה למלא לקוח, עיר, ורחוב ומספר');return;}
+    const name=`${city} - ${street} - ${client}`;
+    const bad=badFolderChars(name);
+    if(bad.length){setErr('תווים שאסורים בשם תיקייה: '+bad.join(' '));return;}
+    if(prelims.some(p=>(p.name||'').trim()===name)){setErr('כבר קיימת בדיקה בשם הזה');return;}
+    setBusy(true);setErr('');
+    try{
+      const sm=street.match(/^(.*?)\s+(\d\S*)$/);
+      const row=new Array(53).fill('');
+      row[M.openDate]=todayHe();row[M.status]=PRELIM_OPEN;row[M.folder]=name;
+      row[M.client]=client;row[M.phone]=f.phone.trim();row[M.city]=city;
+      row[M.street]=sm?sm[1]:street;row[M.houseNum]=sm?sm[2]:'';
+      if(f.price.trim())row[PU.notes]=prelimSetNote('','מחיר חוזה',f.price);
+      const keys=USERS.filter(u=>who.includes(u)).map(u=>UF[u]);
+      const what=f.what.trim();
+      if(keys.length){keys.forEach(k=>{row[PU[k]]=stampTask(sharedTaskTag(keys,k)+(what||'בדיקה מקדמית'),_currentUserName);});}
+      else if(what)row[PU.notes]=prelimSetNote(row[PU.notes],'לבדוק',what);
+      if(bp)row[M.folderLink]=buildFolderPath(bp,name,PRELIM_OPEN);
+      const newRow=rowCount+2;
+      await api.put(`'ניהול תיקים'!A${newRow}:BA${newRow}`,[row]);
+      post({type:'newFolder',folderName:name,parent:'prelim'});
+      setTimeout(()=>post({type:'afterNewCase',folderName:name}),3000);
+      if(keys.length){const nx={name};keys.forEach(k=>{nx[k]=row[PU[k]];});sendTaskEmails({},nx,user?.email).catch(()=>{});}
+      await onReload();
+      setF(empty);setWho([]);setShowForm(false);flash('הבדיקה נפתחה');
+    }catch(e){setErr('הפתיחה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+
+  const setStatus=async(p,done,res)=>{
+    setBusy(true);setErr('');
+    try{
+      const upd={...p,notes:done?prelimSetNote(p.notes,'תוצאה',res):p.notes};
+      await api.put(`'ניהול תיקים'!E${p._row}`,[[done?PRELIM_DONE:PRELIM_OPEN]]);
+      await api.put(`'ניהול תיקים'!B${p._row}`,[[done?todayHe():'']]);
+      if(done)await saveWorkToManaged(upd);
+      await onReload();
+      setFinishRow(null);setResult('');
+    }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+
+  const addTask=async(p)=>{
+    const keys=USERS.filter(u=>taskWho.includes(u)).map(u=>UF[u]);
+    if(!keys.length||!taskText.trim()){setErr('יש לבחור נמען ולכתוב משימה');return;}
+    setBusy(true);setErr('');
+    try{
+      const r=await onAddTask(p._row,keys,taskText.trim());
+      if(r)sendTaskEmails(r.prev,r.upd,user?.email).catch(()=>{});
+      setTaskRow(null);setTaskText('');setTaskWho([]);
+    }catch(e){setErr(e.message||String(e));}
+    finally{setBusy(false);}
+  };
+  const complete=async(p,field,line)=>{try{await onCompleteTask(p._row,field,line);}catch(e){setErr(e.message||String(e));}};
+
+  // הפיכה לתיק — אותה שורה מקבלת מספר תיק ואת כל שדות התיק; משימות, הערות והיסטוריה נשארות
+  const doConvert=async(p,form)=>{
+    const folder=caseFolderName(form);
+    const row=[...(p._raw||[])];while(row.length<53)row.push('');row.length=53;
+    row[M.caseNum]=form.caseNum;row[M.client]=form.client;row[M.openDate]=fmt(form.openDate)||form.openDate;row[M.closeDate]='';
+    row[M.status]=form.status;row[M.city]=form.city;row[M.street]=form.street;
+    row[M.houseNum]=form.houseNum;row[M.aptNum]=form.aptNum;row[M.purpose]=form.purpose;
+    row[M.propType]=form.propType;row[M.bank]=form.bank;row[M.advisor]=form.advisor;
+    row[M.phone]=form.phone;row[M.email]=form.email;row[M.fee]=form.fee;
+    row[M.advisorPhone]=form.advisorPhone;row[M.advisorEmail]=form.advisorEmail;
+    row[M.block]=form.block;row[M.parcel]=form.parcel;row[M.subParcel]=form.subParcel;
+    row[M.folder]=folder;row[M.driveFolderLink]='';
+    if(form.status==='בביצוע')row[PU.status]='ממתין לקבלת מסמכים';
+    row[M.folderLink]=bp&&folder?buildFolderPath(bp,folder,form.status||''):'';
+    await api.put(`'ניהול תיקים'!A${p._row}:BA${p._row}`,[row]);
+    if(CONTACT_KEYS.some(k=>String(form[k]||'').trim())){
+      try{await putCaseContact(p._row,form);}
+      catch(e){alert('התיק נפתח, אבל איש הקשר הנוסף לא נשמר: '+(e.message||e));}
+    }
+    post({type:'prelimToCase',oldName:p.name,folderName:folder});
+    setTimeout(()=>post({type:'afterNewCase',folderName:folder}),4000);
+    await onReload();
+    setConvert(null);flash('הבדיקה הפכה לתיק '+form.caseNum);
+  };
+
+  const iS={width:'100%',padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:14,background:'#fffdf8',outline:'none',fontFamily:'inherit',boxSizing:'border-box'};
+  const card={background:'#fff',borderRadius:16,padding:isMobile?'16px 14px':'20px 24px',marginBottom:14,boxShadow:CARD_SHADOW,border:'1px solid #e8e0d4'};
+  const lbl={fontSize:12,color:'#7a6a58',marginBottom:4,fontWeight:500};
+  const bt=(gold)=>({background:gold?GOLD_PALE:'#fff',color:gold?INK:'#5a4e44',border:`1px solid ${gold?GOLD_PALE:'#ddd0bb'}`,borderRadius:9,padding:'7px 14px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'inline-flex',alignItems:'center',gap:6});
+  const pills=(sel,setSel)=>USERS.map(u=>{const on=sel.includes(u);return(
+    <button key={u} type="button" onClick={()=>setSel(a=>on?a.filter(x=>x!==u):[...a,u])}
+      style={{fontFamily:'inherit',fontSize:13,padding:'5px 15px',borderRadius:20,border:`1px solid ${on?uColor[u]:'#ddd0bb'}`,background:on?uColor[u]:'#fffdf8',color:on?'#fff':'#5a4e44',cursor:'pointer',fontWeight:on?600:500}}>{u}</button>);});
+  const req=<span style={{color:'#c0392b'}}> *</span>;
+  const tasksOf=p=>USERS.flatMap(u=>splitTasks(p[UF[u]]||'').map(t=>({...t,u,field:UF[u]})));
+
+  return(
+    <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
+      {convert&&<AddCaseModal cases={cases} title="הפוך בדיקה לתיק" onClose={()=>setConvert(null)}
+        initial={{client:convert._mc.client||'',city:convert._mc.city||'',street:convert._mc.street||'',houseNum:convert._mc.houseNum||'',phone:convert._mc.phone||''}}
+        onAdd={form=>doConvert(convert,form)}/>}
+      <PageHero isMobile={isMobile} flat title="בדיקות מקדמיות" subtitle={`${openList.length} פתוחות · ${doneList.length} הסתיימו`}
+        actions={<button onClick={()=>{setShowForm(x=>!x);setErr('');}}
+          style={{background:showForm?'transparent':GOLD_PALE,color:showForm?GOLD_PALE:INK,border:`1px solid ${showForm?`${GOLD2}88`:GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
+          {showForm?<><Icon name="x" size={15}/>סגור</>:<><Icon name="plus" size={15}/>בדיקה חדשה</>}</button>}/>
+      <div style={{maxWidth:860,margin:'0 auto'}}>
+        {(err||msg)&&<div style={{fontSize:13,fontWeight:500,color:err?'#dc2626':'#16a34a',marginBottom:10}}>{err||msg}</div>}
+
+        {showForm&&<div style={card}>
+          <div style={{fontSize:14,fontWeight:600,color:'#3a2a00',marginBottom:14}}>בדיקה חדשה</div>
+          <div style={{display:'grid',gridTemplateColumns:isMobile?'1fr':'1fr 1fr 1fr',gap:12,marginBottom:12}}>
+            <div><div style={lbl}>לקוח{req}</div><input value={f.client} onChange={e=>set('client',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>עיר{req}</div><input value={f.city} onChange={e=>set('city',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>רחוב ומספר{req}</div><input value={f.street} onChange={e=>set('street',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>טלפון</div><input value={f.phone} onChange={e=>set('phone',e.target.value)} style={iS} inputMode="tel"/></div>
+            <div><div style={lbl}>מחיר חוזה</div><input value={f.price} onChange={e=>set('price',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>מי בודק{who.length>1&&<span style={{color:'#9a8e84',fontWeight:400}}> · משותפת</span>}</div><div style={{display:'flex',gap:7,flexWrap:'wrap',paddingTop:3}}>{pills(who,setWho)}</div></div>
+          </div>
+          <div style={{marginBottom:12}}><div style={lbl}>מה לבדוק</div><input value={f.what} onChange={e=>set('what',e.target.value)} style={iS} placeholder='האם מגיעים למחיר החוזה, לפי מ"ר נטו'/></div>
+          <div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+            <button onClick={create} disabled={busy} style={{background:busy?'#c8bfb5':GOLD,color:'#fff',border:'none',borderRadius:10,padding:'10px 24px',cursor:busy?'default':'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit'}}>{busy?'שומר…':'פתח בדיקה'}</button>
+            <span style={{fontSize:12,color:'#9a8e84'}}>בלי מספר תיק. נוצרת תיקייה ב"{PRELIM_DIR}".</span>
+          </div>
+        </div>}
+
+        {openList.length===0&&!showForm&&<div style={{...card,textAlign:'center',color:'#9a8e84',fontSize:14,padding:36}}>אין בדיקות פתוחות</div>}
+        {openList.map(p=>{
+          const price=prelimNote(p.notes,'מחיר חוזה'),todo=prelimNote(p.notes,'לבדוק'),path=pathOf(p),ts=tasksOf(p);
+          return(
+          <div key={p._row} style={{...card,borderRight:`4px solid ${PRELIM_C}`}}>
+            <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:10,flexWrap:'wrap'}}>
+              <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>{p.name}</div>
+              <div style={{fontSize:12,color:'#9a8e84',whiteSpace:'nowrap'}}>נפתחה {p._mc.openDate||'—'}</div>
+            </div>
+            <div style={{fontSize:13,color:'#6b5e50',margin:'4px 0 10px',display:'flex',gap:16,flexWrap:'wrap'}}>
+              {price&&<span>מחיר חוזה: {price}</span>}{p._mc.phone&&<span>טלפון: {p._mc.phone}</span>}{todo&&<span>לבדוק: {todo}</span>}
+            </div>
+            {ts.map((t,i)=>(
+              <div key={i} style={{display:'flex',alignItems:'flex-start',gap:10,background:'#fbf8f2',border:'1px solid #ece4d6',borderRadius:9,padding:'7px 11px',marginBottom:6,fontSize:13}}>
+                <span style={{fontWeight:700,color:uColor[t.u],whiteSpace:'nowrap'}}>{t.u}</span>
+                <span style={{flex:1,minWidth:0,color:'#1a1510',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{renderBold(t.text)}<span style={{color:'#9a8e84',fontSize:11.5}}>{t.user?'  · '+t.user:''}{t.stamp?' · '+t.stamp:''}</span></span>
+                <button onClick={()=>complete(p,t.field,t.line)} title="סמן כבוצע" style={{background:'#fff',border:'2px solid #bdb3a5',borderRadius:6,width:24,height:24,cursor:'pointer',fontSize:13,color:'#16a34a',fontWeight:700,lineHeight:1,flexShrink:0}}>✓</button>
+              </div>))}
+            {taskRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
+              <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',marginBottom:7,fontSize:12,color:'#7a6a58'}}><span>מיועד ל:</span>{pills(taskWho,setTaskWho)}{taskWho.length>1&&<span style={{color:'#9a8e84'}}>משימה משותפת</span>}</div>
+              <div style={{display:'flex',gap:8}}>
+                <input value={taskText} onChange={e=>setTaskText(e.target.value)} style={{...iS,fontSize:13}} placeholder="מה צריך לעשות..." autoFocus/>
+                <button onClick={()=>addTask(p)} disabled={busy} style={bt(true)}>הוסף</button>
+              </div>
+            </div>}
+            {finishRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
+              <div style={lbl}>תוצאת הבדיקה</div>
+              <div style={{display:'flex',gap:8}}>
+                <input value={result} onChange={e=>setResult(e.target.value)} style={{...iS,fontSize:13}} placeholder="מגיעים למחיר החוזה / לא מגיעים, עד 1,150,000" autoFocus/>
+                <button onClick={()=>setStatus(p,true,result)} disabled={busy} style={bt(true)}>סיים</button>
+              </div>
+            </div>}
+            <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:4}}>
+              {path&&!isMobile&&<button onClick={()=>openFolder(path)} style={bt(false)}><WinFolderIcon size={16}/>תיקייה</button>}
+              {path&&!isMobile&&<button onClick={()=>openCaseAll(path)} title={OPEN_ALL_TITLE} style={bt(false)}><OpenAllIcon size={16}/>פתח הכול</button>}
+              {p._mc.driveFolderLink&&<a href={p._mc.driveFolderLink} target="_blank" rel="noopener noreferrer" style={{...bt(false),textDecoration:'none'}}><Icon name="external" size={14}/>Drive</a>}
+              <button onClick={()=>{setTaskRow(taskRow===p._row?null:p._row);setFinishRow(null);setErr('');}} style={bt(false)}><Icon name="plus" size={14}/>משימה</button>
+              <button onClick={()=>{setFinishRow(finishRow===p._row?null:p._row);setTaskRow(null);setResult('');}} style={bt(false)}>סיים בדיקה</button>
+              <button onClick={()=>setConvert(p)} style={{...bt(true),marginInlineStart:'auto'}}>הפוך לתיק</button>
+            </div>
+          </div>);})}
+
+        {doneList.length>0&&<>
+          <div style={{fontSize:13,color:'#7a6a58',fontWeight:600,margin:'22px 0 8px'}}>הסתיימו</div>
+          <div style={{...card,padding:0,overflow:'hidden'}}>
+            {doneList.map((p,i)=>{const res=prelimNote(p.notes,'תוצאה'),price=prelimNote(p.notes,'מחיר חוזה'),path=pathOf(p);return(
+              <div key={p._row} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,padding:'11px 18px',borderBottom:i<doneList.length-1?'1px solid #f0ebe2':'none',flexWrap:'wrap'}}>
+                <div style={{minWidth:0}}>
+                  <div style={{fontSize:14,color:'#1a1510',fontWeight:500}}>{p.name}</div>
+                  <div style={{fontSize:12.5,color:'#7a6a58'}}>{res?'תוצאה: '+res:'בלי תוצאה'}{price?' · מחיר חוזה: '+price:''}{p._mc.closeDate?' · '+p._mc.closeDate:''}</div>
+                </div>
+                <div style={{display:'flex',gap:6,flexShrink:0}}>
+                  {path&&!isMobile&&<button onClick={()=>openFolder(path)} title="תיקייה" style={bt(false)}><WinFolderIcon size={16}/></button>}
+                  <button onClick={()=>setStatus(p,false)} disabled={busy} style={bt(false)}>פתח מחדש</button>
+                  <button onClick={()=>setConvert(p)} style={bt(true)}>הפוך לתיק</button>
+                </div>
+              </div>);})}
+          </div>
+        </>}
+      </div>
+    </div>
+  );
+}
+
 function TasksView({projects,closedTasks,user,onAddTaskToProject,onAddGeneralTask,onDeleteTask,onCompleteTask,isMobile}){
   const me=USER_BY_EMAIL[(user?.email||'').toLowerCase()]||_currentUserName||'';
   const USERS=['יוסי','מיכאל','פייגי'];
@@ -8081,7 +8305,7 @@ function TasksView({projects,closedTasks,user,onAddTaskToProject,onAddGeneralTas
           const dueStr=t.due||p.dueDate||'';
           out.push({row:p._row,field:UF[u],assignee:u,author:t.user,text:t.text,created:t.stamp,
             line:t.line,due:dueStr,caseNum:numMatch?numMatch[1]:'',caseName:p.name||'',
-            isGeneral:!numMatch,closed:p._closed||'',_dueD:parseDate(dueStr)});
+            isGeneral:!numMatch&&!p._prelim,closed:p._closed||'',_dueD:parseDate(dueStr)});
         });
       });
     });
@@ -9212,6 +9436,7 @@ function App(){
   const [openProjectRow,setOpenProjectRow]=useState(null);
   const [caseOpenTick,setCaseOpenTick]=useState(0);   // עולה בכל _openCaseAt — כדי ש"כלל התיקים" יפתח את התיק גם כשהוא כבר על המסך
   const [closedTasks,setClosedTasks]=useState([]); // תיקים סגורים עם משימות פתוחות
+  const [prelims,setPrelims]=useState([]);         // בדיקות מקדמיות (פתוחות + שהסתיימו)
   const [projectSearch,setProjectSearch]=useState('');
   // סגור drawer אוטומטית כשעוברים ל-landscape
   useEffect(()=>{if(!isMobile)setDrawerOpen(false);},[isMobile]);
@@ -9289,10 +9514,11 @@ function App(){
     setLoading(true);setError('');
     try{
       const rows=await api.get("'ניהול תיקים'!A2:BG"); // מקור מאוחד — מרשם + נתוני עבודה + עדיפות (BB)
-      const {managed,projects,closedTasks}=buildCasesFromManaged(rows);
+      const {managed,projects,closedTasks,prelims}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
       setClosedTasks(closedTasks);
+      setPrelims(prelims);
     }catch(e){setError('שגיאה בטעינת הנתונים: '+e.message);}
     finally{setLoading(false);}
     loadMsgsPresence();
@@ -9303,10 +9529,11 @@ function App(){
     if(!api.token)return;
     try{
       const rows=await api.get("'ניהול תיקים'!A2:BG");
-      const {managed,projects,closedTasks}=buildCasesFromManaged(rows);
+      const {managed,projects,closedTasks,prelims}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
       setClosedTasks(closedTasks);
+      setPrelims(prelims);
     }catch(e){}
     loadMsgsPresence();
   },[loadMsgsPresence]);
@@ -9373,10 +9600,11 @@ function App(){
   const updateProject=useCallback((rowNum,upd)=>{
     setProjects(ps=>ps.map(p=>p._row===rowNum?{...p,...upd}:p));
     setClosedTasks(cs=>cs.some(c=>c._row===rowNum)?cs.map(c=>c._row===rowNum?{...c,...upd}:c).filter(projHasTask):cs); // תיק סגור — נעלם כשלא נשארו משימות
+    setPrelims(ps=>ps.some(c=>c._row===rowNum)?ps.map(c=>c._row===rowNum?{...c,...upd}:c):ps);
   },[]);
   // הוספת משימה לתיק קיים — מוסיפה שורה בשדה המשתמש (לא מוחקת קיים)
   const addTaskToProject=useCallback(async(rowNum,field,text,due)=>{
-    const p=projects.find(x=>x._row===rowNum);
+    const p=projects.find(x=>x._row===rowNum)||prelims.find(x=>x._row===rowNum);
     if(!p)throw new Error('התיק לא נמצא');
     const fields=Array.isArray(field)?field:[field];   // כמה שדות = משימה משותפת
     if(!fields.length)throw new Error('לא נבחר נמען');
@@ -9384,7 +9612,8 @@ function App(){
     fields.forEach(k=>{const stamped=stampTask(sharedTaskTag(fields,k)+text,_currentUserName,due);const existing=(upd[k]||'').trim();upd[k]=existing?existing+'\n'+stamped:stamped;});
     await saveWorkToManaged(upd);
     updateProject(p._row,{...upd});
-  },[projects,updateProject]);
+    return {prev:p,upd};
+  },[projects,prelims,updateProject]);
   // משימה כללית — שורה חדשה ב"ניהול תיקים" (שם=F, משימה בבלוק העבודה, ללא מספר תיק)
   const addGeneralTask=useCallback(async(field,text,due)=>{
     const row=new Array(53).fill('');
@@ -9410,17 +9639,17 @@ function App(){
   const deleteGeneralTask=useCallback(async(rowNum)=>{
     await api.deleteSheetRow('ניהול תיקים',rowNum);
     const sh=arr=>arr.filter(x=>x._row!==rowNum).map(x=>x._row>rowNum?{...x,_row:x._row-1}:x);
-    setProjects(sh);setManaged(sh);
+    setProjects(sh);setManaged(sh);setPrelims(sh);
   },[]);
   // סימון משימת תיק כבוצעה — מסיר מהשדה ומעביר להיסטוריה (עמודה Z)
   const completeTask=useCallback(async(rowNum,field,taskLine)=>{
-    const p=projects.find(x=>x._row===rowNum)||closedTasks.find(x=>x._row===rowNum);
+    const p=projects.find(x=>x._row===rowNum)||closedTasks.find(x=>x._row===rowNum)||prelims.find(x=>x._row===rowNum);
     if(!p)throw new Error('התיק לא נמצא');
     const {newField,historyEntry}=computeCompletion(p,field,taskLine,_currentUserName);
     const upd={...p,[field]:newField,taskHistory:appendHistory(p.taskHistory,historyEntry)};
     await saveWorkToManaged(upd);
     updateProject(p._row,{...upd});
-  },[projects,closedTasks,updateProject]);
+  },[projects,closedTasks,prelims,updateProject]);
   // סיום ביקור בלחיצה אחת: סטטוס "בבדיקה לאחר ביקור", תאריך לביצוע = היום,
   // משימות הביקור של המשתמש מסומנות כבוצעו, ונפתחת לפייגי משימה "לבדיקה לאחר ביקור".
   const sendToPostVisit=useCallback(async(caseNum)=>{
@@ -9477,12 +9706,16 @@ function App(){
     return()=>clearInterval(id);
   },[!!token,loadRequests]);// eslint-disable-line
   React.useEffect(()=>{if(token)vu.restore();},[!!token]);// eslint-disable-line — קבצי ביקור שלא הספיקו לעלות בפעם הקודמת
+  // "כלל התיקים" לכל המסכים — בלי בדיקות מקדמיות; closedPlus — מוסיף את המשימות שלהן למסכי המשימות
+  const managedCases=React.useMemo(()=>managed.filter(c=>!isPrelimStatus(c.status)),[managed]);
+  const closedPlus=React.useMemo(()=>[...closedTasks,...prelims.filter(projHasTask)],[closedTasks,prelims]);
   const counts=React.useMemo(()=>({
     active:projects.filter(p=>p.status&&!CLIENT_STATUSES.includes(p.status)&&p.status!=='הסתיים'&&p.status!=='בוטל').length,
     client:projects.filter(p=>CLIENT_STATUSES.includes(p.status)).length,
-    managed:managed.length,
+    managed:managedCases.length,
+    prelim:prelims.filter(p=>!p._done).length,
     requests:(requests||[]).filter(r=>r.status!=='בוצע').length,
-  }),[projects,managed,requests]);
+  }),[projects,managedCases,prelims,requests]);
   // ── כניסה שקטה אוטומטית בפתיחת האפליקציה ──
   React.useEffect(()=>{
     const hint=localStorage.getItem('rrUserHint');
@@ -9558,16 +9791,17 @@ function App(){
         <UploadBar isMobile={isMobile}/>
         <MailAskHost/>
         {error&&<div style={{background:'#fee2e2',color:'#991b1b',padding:'10px 24px',fontSize:13}}>{error}</div>}
-        {view==='home'&&<DashboardView onRequestAdded={loadRequests} projects={projects} closedTasks={closedTasks} managed={managed} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
-        {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managed} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
-        {view==='clients'&&<ClientView projects={projects} managed={managed} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
-        {view==='managed'&&<ManagedView cases={managed} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject} caseOpenTick={caseOpenTick}/>}
-        {view==='tasks'&&<TasksView projects={projects} closedTasks={closedTasks} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
-        {view==='visit'&&<VisitFormView managed={managed} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
+        {view==='home'&&<DashboardView onRequestAdded={loadRequests} projects={projects} closedTasks={closedPlus} managed={managedCases} user={user} settings={settings} onSetView={setView} onOpenProject={(row)=>{setOpenProjectRow(row);setView('projects');}} messages={messages} onlineUsers={onlineUsers} onPostMessage={postMessage} onMarkRead={markRead} onDeleteMessage={deleteMessage} onAddGeneralTask={addGeneralTask}/>}
+        {view==='projects'&&<ProjectsView projects={projects} closedTasks={closedTasks} onUpdate={updateProject} user={user} managed={managedCases} onUpdateCase={updateCase} settings={settings} onDelete={deleteProject} autoOpenRow={openProjectRow} onAutoOpenConsumed={()=>setOpenProjectRow(null)} autoOpenSearch={projectSearch} onAutoOpenSearchConsumed={()=>setProjectSearch('')} isMobile={isMobile}/>}
+        {view==='clients'&&<ClientView projects={projects} managed={managedCases} onUpdate={updateProject} onUpdateCase={updateCase} addCase={addCase} user={user} settings={settings} onDelete={deleteProject} isMobile={isMobile}/>}
+        {view==='managed'&&<ManagedView cases={managedCases} rowCount={managed.length} projects={projects} onUpdateCase={updateCase} onAddCase={addCase} addProject={addProject} onDeleteCase={deleteCase} onDeleteProject={deleteProject} initialSearch={managedSearch} onSearchConsumed={()=>setManagedSearch('')} isMobile={isMobile} user={user} settings={settings} onUpdate={updateProject} caseOpenTick={caseOpenTick}/>}
+        {view==='tasks'&&<TasksView projects={projects} closedTasks={closedPlus} user={user} onAddTaskToProject={addTaskToProject} onAddGeneralTask={addGeneralTask} onDeleteTask={deleteGeneralTask} onCompleteTask={completeTask} isMobile={isMobile}/>}
+        {view==='prelim'&&<PrelimView prelims={prelims} cases={managedCases} rowCount={managed.length} user={user} isMobile={isMobile} onReload={silentRefresh} onAddTask={addTaskToProject} onCompleteTask={completeTask} onUpdate={updateProject}/>}
+        {view==='visit'&&<VisitFormView managed={managedCases} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
         {view==='requests'&&<RequestsView requests={requests} onReload={loadRequests} isMobile={isMobile}/>}
         {view==='discuss'&&<DiscussView isMobile={isMobile}/>}
-        {view==='reports'&&<ReportsView managed={managed} projects={projects}/>}
-        {view==='settings'&&<SettingsView settings={settings} onSetting={onSetting} user={user} managed={managed} onUpdateFolderLinks={handleUpdateFolderLinks}/>}
+        {view==='reports'&&<ReportsView managed={managedCases} projects={projects}/>}
+        {view==='settings'&&<SettingsView settings={settings} onSetting={onSetting} user={user} managed={managedCases} onUpdateFolderLinks={handleUpdateFolderLinks}/>}
       </div>
       {syncToast&&view!=='visit'&&<div style={{position:'fixed',bottom:isMobile?84:24,right:'50%',transform:'translateX(50%)',zIndex:900,background:'#166534',color:'#fff',padding:'11px 20px',borderRadius:11,fontSize:13.5,fontWeight:600,boxShadow:'0 6px 20px rgba(0,0,0,0.3)'}}>{syncToast}</div>}
       {/* כפתורים מרחפים — משימה / ביקור בנכס (מוסתרים גם בתוך המסכים עצמם) */}
