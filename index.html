@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v197'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v198'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -5155,6 +5155,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                 {docChk('buildingFile','תיק בניין','#8c6239',BUILDING_OPTS)}
                 {docChk('transactions','עסקאות','#6a4520',TRANSACTIONS_OPTS)}
                 {docChk('visitSheet','דף ביקור','#4b3400',VISIT_SHEET_OPTS)}
+                <GushEdgeNote block={matchedCase&&matchedCase.block} parcel={matchedCase&&matchedCase.parcel}/>
               </div>
               <FLabel>⚠️ מסמכים חסרים</FLabel>
               <textarea value={form.missingDocs||''} rows={2} style={{...iS,resize:'vertical',lineHeight:1.5}}
@@ -8080,11 +8081,50 @@ function GoogleConnectivityCheck({sec,secTitle}){
 // ═══════════════ בדיקות מקדמיות (v194) ═══════════════════════════
 // בדיקה = שורה ב"ניהול תיקים" בלי מספר תיק, סטטוס כללי "בדיקה מקדמית". התיקייה: "בדיקות מקדמיות\עיר - רחוב מספר - לקוח".
 // "הפוך לתיק" פותח את טופס התיק הרגיל, כותב לאותה שורה (המשימות וההערות נשארות), וה-Apps Script מעביר ומשנה את שם התיקייה.
+// ── קצה גוש: האם יש חלקות מגוש אחר עד 50 מ' מהחלקה (שכבת החלקות של מפ"י דרך GovMap). נבדק מחדש בכל פתיחה, בלי שמירה. ──
+const GUSH_WFS='https://www.govmap.gov.il/api/data/mapi/wfs';
+const GUSH_EDGE_M=50;
+function _geoRings(g){if(!g||!g.coordinates)return[];const polys=g.type==='MultiPolygon'?g.coordinates:[g.coordinates];const out=[];polys.forEach(p=>p.forEach(r=>out.push(r.map(c=>[c[0],c[1]]))));return out;}
+function _ptSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;const t=L?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L)):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);}
+function _ringsDist(A,B){let m=Infinity;for(const ra of A)for(const rb of B){for(const P of ra)for(let i=0;i<rb.length-1;i++){const d=_ptSeg(P,rb[i],rb[i+1]);if(d<m)m=d;}for(const P of rb)for(let i=0;i<ra.length-1;i++){const d=_ptSeg(P,ra[i],ra[i+1]);if(d<m)m=d;}}return m;}
+async function gushEdgeCheck(block,parcel){
+  const G=parseInt((String(block||'').match(/\d+/)||[])[0],10),P=parseInt((String(parcel||'').match(/\d+/)||[])[0],10);
+  if(!G||!P)return null;
+  const q=o=>fetch(GUSH_WFS+'?'+new URLSearchParams({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:'parcel_all',outputFormat:'application/json',...o})).then(r=>{if(!r.ok)throw new Error('GovMap '+r.status);return r.json();});
+  const me=await q({cql_filter:`gush_num=${G} AND parcel=${P}`});
+  const A=(me.features||[]).flatMap(f=>_geoRings(f.geometry));
+  if(!A.length)return null;
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+  A.forEach(r=>r.forEach(([x,y])=>{if(x<x1)x1=x;if(x>x2)x2=x;if(y<y1)y1=y;if(y>y2)y2=y;}));
+  // הקואורדינטות ב-Web Mercator: מטר אמיתי = יחידה × cos(קו רוחב)
+  const lat=2*Math.atan(Math.exp(((y1+y2)/2)/6378137))-Math.PI/2,k=1/Math.cos(lat),D=GUSH_EDGE_M*k;
+  const near=await q({count:'400',cql_filter:`BBOX(shape,${x1-D},${y1-D},${x2+D},${y2+D}) AND gush_num<>${G}`});
+  const found={};
+  (near.features||[]).forEach(f=>{
+    const pr=f.properties||{};
+    // חלקה צרה וארוכה (דרך / רצועה) אינה סיבה לשלוף גוש נוסף
+    const cmp=pr.shape_length?4*Math.PI*pr.shape_area/(pr.shape_length*pr.shape_length):1;
+    if(cmp<0.5)return;
+    if(_ringsDist(A,_geoRings(f.geometry))/k<=GUSH_EDGE_M)found[pr.gush_num]=true;
+  });
+  return Object.keys(found).map(Number).sort((a,b)=>a-b);
+}
+function GushEdgeNote({block,parcel,style}){
+  const [gs,setGs]=React.useState(null);
+  React.useEffect(()=>{let live=true;setGs(null);
+    gushEdgeCheck(block,parcel).then(r=>{if(live)setGs(r);}).catch(e=>{console.warn('קצה גוש:',e.message||e);});
+    return()=>{live=false;};},[block,parcel]);
+  if(!gs||!gs.length)return null;
+  const names=gs.length>1?gs.slice(0,-1).join(', ')+' ו-'+gs[gs.length-1]:String(gs[0]);
+  return <div style={{background:'#fff7ed',border:'1.5px solid #f59e0b',borderRadius:10,padding:'9px 12px',fontSize:13,color:'#7c2d12',fontWeight:600,lineHeight:1.5,alignSelf:'end',...style}}>
+    ⚠️ החלקה בקצה הגוש — לשלוף עסקאות גם {gs.length>1?'מגושים':'מגוש'} {names}</div>;
+}
 function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onCompleteTask,onUpdate}){
   const USERS=['יוסי','מיכאל','פייגי'];
   const UF={'יוסי':'yossi','מיכאל':'michael','פייגי':'feigi'};
   const uColor={'יוסי':'#607060','מיכאל':GOLD3,'פייגי':'#5a5048'};
-  const empty={client:'',city:'',street:'',phone:'',price:'',what:''};
+  const empty={client:'',city:'',street:'',phone:'',price:'',what:'',source:'',block:'',parcel:''};
+  const WAIT='ממתין ללקוח';
   const [showForm,setShowForm]=React.useState(false);
   const [f,setF]=React.useState(empty);
   const [who,setWho]=React.useState([]);
@@ -8096,6 +8136,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   const [taskRow,setTaskRow]=React.useState(null);
   const [taskWho,setTaskWho]=React.useState([]);
   const [taskText,setTaskText]=React.useState('');
+  const [taskDue,setTaskDue]=React.useState('');
   const [convert,setConvert]=React.useState(null);
   const bp=React.useMemo(()=>localStorage.getItem('folderBasePath')||'',[]);
   const todayHe=()=>{const d=new Date();const p2=n=>String(n).padStart(2,'0');return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
@@ -8120,11 +8161,13 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
       row[M.openDate]=todayHe();row[M.status]=PRELIM_OPEN;row[M.folder]=name;
       row[M.client]=client;row[M.phone]=f.phone.trim();row[M.city]=city;
       row[M.street]=sm?sm[1]:street;row[M.houseNum]=sm?sm[2]:'';
-      if(f.price.trim())row[PU.notes]=prelimSetNote('','מחיר חוזה',f.price);
+      row[M.block]=f.block.trim();row[M.parcel]=f.parcel.trim();
+      if(f.source.trim())row[PU.notes]=prelimSetNote(row[PU.notes],'פונה',f.source.trim());
+      if(f.price.trim())row[PU.notes]=prelimSetNote(row[PU.notes],'מחיר חוזה',f.price);
       const keys=USERS.filter(u=>who.includes(u)).map(u=>UF[u]);
       const what=f.what.trim();
       if(keys.length){keys.forEach(k=>{row[PU[k]]=stampTask(sharedTaskTag(keys,k)+(what||'בדיקה מקדמית'),_currentUserName);});}
-      else if(what)row[PU.notes]=prelimSetNote(row[PU.notes],'לבדוק',what);
+      if(what)row[PU.notes]=prelimSetNote(row[PU.notes],'לבדוק',what);
       if(bp)row[M.folderLink]=buildFolderPath(bp,name,PRELIM_OPEN);
       const newRow=rowCount+2;
       await api.put(`'ניהול תיקים'!A${newRow}:BA${newRow}`,[row]);
@@ -8137,16 +8180,40 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     finally{setBusy(false);}
   };
 
+  // סיכום הבדיקה — נוסח קבוע מהשדות; שדה שלא מולא לא מופיע
+  const summaryOf=p=>[['פונה',prelimNote(p.notes,'פונה')],['לקוח',p._mc.client],['נכס',[[p._mc.street,p._mc.houseNum].filter(Boolean).join(' '),p._mc.city].filter(Boolean).join(', ')],
+    ['גוש / חלקה',[p._mc.block,p._mc.parcel].filter(Boolean).join(' / ')],['מחיר חוזה',prelimNote(p.notes,'מחיר חוזה')],['התבקש לבדוק',prelimNote(p.notes,'לבדוק')],
+    ['בדק',prelimNote(p.notes,'בדק')],['תוצאה',prelimNote(p.notes,'תוצאה')]].filter(x=>String(x[1]||'').trim());
+  const sendSummary=async p=>{
+    const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const html="<div dir='rtl' style='text-align:right;font-family:Arial,sans-serif;color:#14110d;max-width:640px'>"
+      +"<h2 style='font-weight:600;margin:0 0 6px'>בדיקה מקדמית הסתיימה</h2>"
+      +"<p style='margin:0 0 14px;font-size:16px'><b>"+esc(p.name)+"</b></p>"
+      +"<div style='background:#f6f2ea;padding:14px 16px;border-right:4px solid #8c6239;border-radius:0 8px 8px 0;font-size:15px;line-height:1.8'>"
+      +summaryOf(p).map(([l,v])=>"<div><b>"+esc(l)+":</b> "+esc(v)+"</div>").join('')+"</div>"
+      +"<p style='color:#8f8272;font-size:12px;margin-top:10px'>נשלח ממערכת ניהול התיקים</p></div>";
+    const fails=[];
+    for(const [,owner,rcpt] of TASK_FIELDS){try{await api.sendEmail(rcpt,'בדיקה מקדמית הסתיימה: '+p.name,html);}catch(e){fails.push(owner);}}
+    if(fails.length)setErr('הבדיקה נסגרה, אבל הסיכום לא נשלח ל: '+fails.join(', '));
+  };
   const setStatus=async(p,done,res)=>{
     setBusy(true);setErr('');
     try{
-      const upd={...p,notes:done?prelimSetNote(p.notes,'תוצאה',res):p.notes};
+      const upd={...p,status:'',notes:done?prelimSetNote(prelimSetNote(p.notes,'תוצאה',res),'בדק',_currentUserName||''):p.notes};
       await api.put(`'ניהול תיקים'!E${p._row}`,[[done?PRELIM_DONE:PRELIM_OPEN]]);
       await api.put(`'ניהול תיקים'!B${p._row}`,[[done?todayHe():'']]);
-      if(done)await saveWorkToManaged(upd);
+      await saveWorkToManaged(upd);
+      if(done)await sendSummary(upd);
       await onReload();
       setFinishRow(null);setResult('');
     }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+  // ממתין ללקוח — הבדיקה נשארת פתוחה, עם תג
+  const setWaiting=async(p,on)=>{
+    setBusy(true);setErr('');
+    try{const upd={...p,status:on?WAIT:''};await saveWorkToManaged(upd);if(onUpdate)onUpdate(p._row,upd);}
+    catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
     finally{setBusy(false);}
   };
 
@@ -8155,9 +8222,9 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     if(!keys.length||!taskText.trim()){setErr('יש לבחור נמען ולכתוב משימה');return;}
     setBusy(true);setErr('');
     try{
-      const r=await onAddTask(p._row,keys,taskText.trim());
+      const r=await onAddTask(p._row,keys,taskText.trim(),taskDue||undefined);
       if(r)sendTaskEmails(r.prev,r.upd,user?.email).catch(()=>{});
-      setTaskRow(null);setTaskText('');setTaskWho([]);
+      setTaskRow(null);setTaskText('');setTaskWho([]);setTaskDue('');
     }catch(e){setErr(e.message||String(e));}
     finally{setBusy(false);}
   };
@@ -8174,7 +8241,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     row[M.phone]=form.phone;row[M.email]=form.email;row[M.fee]=form.fee;
     row[M.advisorPhone]=form.advisorPhone;row[M.advisorEmail]=form.advisorEmail;
     row[M.block]=form.block;row[M.parcel]=form.parcel;row[M.subParcel]=form.subParcel;
-    row[M.folder]=folder;row[M.driveFolderLink]='';
+    row[M.folder]=folder;row[M.driveFolderLink]='';row[PU.status]='';
     if(form.status==='בביצוע')row[PU.status]='ממתין לקבלת מסמכים';
     row[M.folderLink]=bp&&folder?buildFolderPath(bp,folder,form.status||''):'';
     await api.put(`'ניהול תיקים'!A${p._row}:BA${p._row}`,[row]);
@@ -8201,7 +8268,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   return(
     <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
       {convert&&<AddCaseModal cases={cases} title="הפוך בדיקה לתיק" onClose={()=>setConvert(null)}
-        initial={{client:convert._mc.client||'',city:convert._mc.city||'',street:convert._mc.street||'',houseNum:convert._mc.houseNum||'',phone:convert._mc.phone||''}}
+        initial={{client:convert._mc.client||'',city:convert._mc.city||'',street:convert._mc.street||'',houseNum:convert._mc.houseNum||'',phone:convert._mc.phone||'',block:convert._mc.block||'',parcel:convert._mc.parcel||''}}
         onAdd={form=>doConvert(convert,form)}/>}
       <PageHero isMobile={isMobile} flat title="בדיקות מקדמיות" subtitle={`${openList.length} פתוחות · ${doneList.length} הסתיימו`}
         actions={<button onClick={()=>{setShowForm(x=>!x);setErr('');}}
@@ -8218,6 +8285,9 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
             <div><div style={lbl}>רחוב ומספר{req}</div><input value={f.street} onChange={e=>set('street',e.target.value)} style={iS}/></div>
             <div><div style={lbl}>טלפון</div><input value={f.phone} onChange={e=>set('phone',e.target.value)} style={iS} inputMode="tel"/></div>
             <div><div style={lbl}>מחיר חוזה</div><input value={f.price} onChange={e=>set('price',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>פונה</div><input value={f.source} onChange={e=>set('source',e.target.value)} style={iS}/></div>
+            <div><div style={lbl}>גוש</div><input value={f.block} onChange={e=>set('block',e.target.value)} style={iS} inputMode="numeric"/></div>
+            <div><div style={lbl}>חלקה</div><input value={f.parcel} onChange={e=>set('parcel',e.target.value)} style={iS} inputMode="numeric"/></div>
             <div><div style={lbl}>מי בודק{who.length>1&&<span style={{color:'#9a8e84',fontWeight:400}}> · משותפת</span>}</div><div style={{display:'flex',gap:7,flexWrap:'wrap',paddingTop:3}}>{pills(who,setWho)}</div></div>
           </div>
           <div style={{marginBottom:12}}><div style={lbl}>מה לבדוק</div><input value={f.what} onChange={e=>set('what',e.target.value)} style={iS}/></div>
@@ -8228,26 +8298,29 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
 
         {openList.length===0&&!showForm&&<div style={{...card,textAlign:'center',color:'#9a8e84',fontSize:14,padding:36}}>אין בדיקות פתוחות</div>}
         {openList.map(p=>{
-          const price=prelimNote(p.notes,'מחיר חוזה'),todo=prelimNote(p.notes,'לבדוק'),path=pathOf(p),ts=tasksOf(p);
+          const price=prelimNote(p.notes,'מחיר חוזה'),todo=prelimNote(p.notes,'לבדוק'),src=prelimNote(p.notes,'פונה'),path=pathOf(p),ts=tasksOf(p),waiting=p.status===WAIT;
+          const gp=[p._mc.block,p._mc.parcel].filter(Boolean).join(' / ');
           return(
           <div key={p._row} style={{...card,borderRight:`4px solid ${PRELIM_C}`}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:10,flexWrap:'wrap'}}>
-              <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>{p.name}</div>
+              <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>{p.name}{waiting&&<span style={{fontFamily:'inherit',fontSize:12,fontWeight:600,color:'#92400e',background:'#fef3c7',border:'1px solid #f5d77a',borderRadius:20,padding:'2px 10px',marginInlineStart:10,verticalAlign:'middle'}}>{WAIT}</span>}</div>
               <div style={{fontSize:12,color:'#9a8e84',whiteSpace:'nowrap'}}>נפתחה {p._mc.openDate||'—'}</div>
             </div>
             <div style={{fontSize:13,color:'#6b5e50',margin:'4px 0 10px',display:'flex',gap:16,flexWrap:'wrap'}}>
-              {price&&<span>מחיר חוזה: {price}</span>}{p._mc.phone&&<span>טלפון: {p._mc.phone}</span>}{todo&&<span>לבדוק: {todo}</span>}
+              {src&&<span>פונה: {src}</span>}{price&&<span>מחיר חוזה: {price}</span>}{p._mc.phone&&<span>טלפון: {p._mc.phone}</span>}{gp&&<span>גוש / חלקה: {gp}</span>}{todo&&!ts.length&&<span>לבדוק: {todo}</span>}
             </div>
+            <GushEdgeNote block={p._mc.block} parcel={p._mc.parcel} style={{marginBottom:10}}/>
             {ts.map((t,i)=>(
               <div key={i} style={{display:'flex',alignItems:'flex-start',gap:10,background:'#fbf8f2',border:'1px solid #ece4d6',borderRadius:9,padding:'7px 11px',marginBottom:6,fontSize:13}}>
                 <span style={{fontWeight:700,color:uColor[t.u],whiteSpace:'nowrap'}}>{t.u}</span>
-                <span style={{flex:1,minWidth:0,color:'#1a1510',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{renderBold(t.text)}<span style={{color:'#9a8e84',fontSize:11.5}}>{t.user?'  · '+t.user:''}{t.stamp?' · '+t.stamp:''}</span></span>
+                <span style={{flex:1,minWidth:0,color:'#1a1510',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{renderBold(t.text)}<span style={{color:'#9a8e84',fontSize:11.5}}>{t.user?'  · '+t.user:''}{t.stamp?' · '+t.stamp:''}</span>{t.due&&<span style={{color:'#b45309',fontWeight:600,fontSize:11.5}}>{'  🎯 '+t.due}</span>}</span>
                 <button onClick={()=>complete(p,t.field,t.line)} title="סמן כבוצע" style={{background:'#fff',border:'2px solid #bdb3a5',borderRadius:6,width:24,height:24,cursor:'pointer',fontSize:13,color:'#16a34a',fontWeight:700,lineHeight:1,flexShrink:0}}>✓</button>
               </div>))}
             {taskRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
               <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',marginBottom:7,fontSize:12,color:'#7a6a58'}}><span>מיועד ל:</span>{pills(taskWho,setTaskWho)}{taskWho.length>1&&<span style={{color:'#9a8e84'}}>משימה משותפת</span>}</div>
               <div style={{display:'flex',gap:8}}>
                 <input value={taskText} onChange={e=>setTaskText(e.target.value)} style={{...iS,fontSize:13}} placeholder="מה צריך לעשות..." autoFocus/>
+                <input type="date" title="תאריך יעד (לא חובה)" value={(m=>m?`${m[3]}-${m[2]}-${m[1]}`:'')((taskDue||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/))} onChange={e=>{const m=e.target.value.match(/^(\d{4})-(\d{2})-(\d{2})$/);setTaskDue(m?`${m[3]}/${m[2]}/${m[1]}`:'');}} style={{...iS,fontSize:13,width:150,flexShrink:0,cursor:'pointer'}}/>
                 <button onClick={()=>addTask(p)} disabled={busy} style={bt(true)}>הוסף</button>
               </div>
             </div>}
@@ -8263,6 +8336,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
               {path&&!isMobile&&<button onClick={()=>openCaseAll(path)} title={OPEN_ALL_TITLE} style={bt(false)}><OpenAllIcon size={16}/>פתח הכול</button>}
               {p._mc.driveFolderLink&&<a href={p._mc.driveFolderLink} target="_blank" rel="noopener noreferrer" style={{...bt(false),textDecoration:'none'}}><Icon name="external" size={14}/>Drive</a>}
               <button onClick={()=>{setTaskRow(taskRow===p._row?null:p._row);setFinishRow(null);setErr('');}} style={bt(false)}><Icon name="plus" size={14}/>משימה</button>
+              <button onClick={()=>setWaiting(p,!waiting)} disabled={busy} style={bt(false)}>{waiting?'חזר לטיפול':WAIT}</button>
               <button onClick={()=>{setFinishRow(finishRow===p._row?null:p._row);setTaskRow(null);setResult('');}} style={bt(false)}>סיים בדיקה</button>
               <button onClick={()=>setConvert(p)} style={{...bt(true),marginInlineStart:'auto'}}>הפוך לתיק</button>
             </div>
@@ -8271,11 +8345,13 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
         {doneList.length>0&&<>
           <div style={{fontSize:13,color:'#7a6a58',fontWeight:600,margin:'22px 0 8px'}}>הסתיימו</div>
           <div style={{...card,padding:0,overflow:'hidden'}}>
-            {doneList.map((p,i)=>{const res=prelimNote(p.notes,'תוצאה'),price=prelimNote(p.notes,'מחיר חוזה'),path=pathOf(p);return(
+            {doneList.map((p,i)=>{const res=prelimNote(p.notes,'תוצאה'),price=prelimNote(p.notes,'מחיר חוזה'),path=pathOf(p);
+              const extra=summaryOf(p).filter(([l])=>['פונה','התבקש לבדוק','בדק'].includes(l)).map(([l,v])=>l+': '+v).join(' · ');return(
               <div key={p._row} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:12,padding:'11px 18px',borderBottom:i<doneList.length-1?'1px solid #f0ebe2':'none',flexWrap:'wrap'}}>
                 <div style={{minWidth:0}}>
                   <div style={{fontSize:14,color:'#1a1510',fontWeight:500}}>{p.name}</div>
                   <div style={{fontSize:12.5,color:'#7a6a58'}}>{res?'תוצאה: '+res:'בלי תוצאה'}{price?' · מחיר חוזה: '+price:''}{p._mc.closeDate?' · '+p._mc.closeDate:''}</div>
+                  {extra&&<div style={{fontSize:12.5,color:'#9a8e84'}}>{extra}</div>}
                 </div>
                 <div style={{display:'flex',gap:6,flexShrink:0}}>
                   {path&&!isMobile&&<button onClick={()=>openFolder(path)} title="תיקייה" style={bt(false)}><WinFolderIcon size={16}/></button>}
