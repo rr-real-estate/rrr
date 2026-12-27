@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v198'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v199'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -8125,6 +8125,16 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   const uColor={'יוסי':'#607060','מיכאל':GOLD3,'פייגי':'#5a5048'};
   const empty={client:'',city:'',street:'',phone:'',price:'',what:'',source:'',block:'',parcel:''};
   const WAIT='ממתין ללקוח';
+  // v199 — שלבי בדיקה פתוחה (עמודת "סטטוס טיפול"): '' בבדיקה · CHECKED נבדק, מחכה לעדכון הלקוח · WAIT ממתין ללקוח
+  const CHECKED='נבדק';
+  const T_UPDATE='לעדכן את הלקוח בתוצאת הבדיקה';
+  const T_ASK='לברר עם הלקוח אם לסגור את הבדיקה או לפתוח תיק';
+  const T_RECHECK='לבדוק שוב';
+  const [nextWho,setNextWho]=React.useState('');
+  const [recheckRow,setRecheckRow]=React.useState(null);
+  const [recheckText,setRecheckText]=React.useState('');
+  const [waitRow,setWaitRow]=React.useState(null);
+  const [waitDate,setWaitDate]=React.useState('');
   const [showForm,setShowForm]=React.useState(false);
   const [f,setF]=React.useState(empty);
   const [who,setWho]=React.useState([]);
@@ -8164,6 +8174,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
       row[M.block]=f.block.trim();row[M.parcel]=f.parcel.trim();
       if(f.source.trim())row[PU.notes]=prelimSetNote(row[PU.notes],'פונה',f.source.trim());
       if(f.price.trim())row[PU.notes]=prelimSetNote(row[PU.notes],'מחיר חוזה',f.price);
+      if(_currentUserName)row[PU.notes]=prelimSetNote(row[PU.notes],'פתח',_currentUserName);
       const keys=USERS.filter(u=>who.includes(u)).map(u=>UF[u]);
       const what=f.what.trim();
       if(keys.length){keys.forEach(k=>{row[PU[k]]=stampTask(sharedTaskTag(keys,k)+(what||'בדיקה מקדמית'),_currentUserName);});}
@@ -8183,7 +8194,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   // סיכום הבדיקה — נוסח קבוע מהשדות; שדה שלא מולא לא מופיע
   const summaryOf=p=>[['פונה',prelimNote(p.notes,'פונה')],['לקוח',p._mc.client],['נכס',[[p._mc.street,p._mc.houseNum].filter(Boolean).join(' '),p._mc.city].filter(Boolean).join(', ')],
     ['גוש / חלקה',[p._mc.block,p._mc.parcel].filter(Boolean).join(' / ')],['מחיר חוזה',prelimNote(p.notes,'מחיר חוזה')],['התבקש לבדוק',prelimNote(p.notes,'לבדוק')],
-    ['בדק',prelimNote(p.notes,'בדק')],['תוצאה',prelimNote(p.notes,'תוצאה')]].filter(x=>String(x[1]||'').trim());
+    ['בדק',prelimNote(p.notes,'בדק')],['תוצאה',prelimNote(p.notes,'תוצאה')],['ממשיך מול הלקוח',prelimNote(p.notes,'ממשיך')]].filter(x=>String(x[1]||'').trim());
   const sendSummary=async p=>{
     const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
     const html="<div dir='rtl' style='text-align:right;font-family:Arial,sans-serif;color:#14110d;max-width:640px'>"
@@ -8191,21 +8202,80 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
       +"<p style='margin:0 0 14px;font-size:16px'><b>"+esc(p.name)+"</b></p>"
       +"<div style='background:#f6f2ea;padding:14px 16px;border-right:4px solid #8c6239;border-radius:0 8px 8px 0;font-size:15px;line-height:1.8'>"
       +summaryOf(p).map(([l,v])=>"<div><b>"+esc(l)+":</b> "+esc(v)+"</div>").join('')+"</div>"
+      +(prelimNote(p.notes,'ממשיך')?"<p style='font-size:14px;margin:12px 0 0'><b>הצעד הבא:</b> לעדכן את הלקוח בתוצאה, באחריות "+esc(prelimNote(p.notes,'ממשיך'))+". הבדיקה נשארת פתוחה באתר עד שתיסגר או תהפוך לתיק.</p>":"")
       +"<p style='color:#8f8272;font-size:12px;margin-top:10px'>נשלח ממערכת ניהול התיקים</p></div>";
     const fails=[];
     for(const [,owner,rcpt] of TASK_FIELDS){try{await api.sendEmail(rcpt,'בדיקה מקדמית הסתיימה: '+p.name,html);}catch(e){fails.push(owner);}}
     if(fails.length)setErr('הבדיקה נסגרה, אבל הסיכום לא נשלח ל: '+fails.join(', '));
   };
-  const setStatus=async(p,done,res)=>{
+  // מי פתח את הבדיקה: נרשם בהערות ("פתח"); בבדיקות ישנות — מי שכתב את המשימה הראשונה
+  const stampNum=st=>{const m=String(st||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)).getTime():Infinity;};
+  const openerOf=p=>{const o=prelimNote(p.notes,'פתח');if(USERS.includes(o))return o;
+    const t=tasksOf(p).filter(x=>USERS.includes(x.user)).sort((x,y)=>stampNum(x.stamp)-stampNum(y.stamp))[0];return t?t.user:(_currentUserName||'');};
+  // סגירת משימות בשורה לפי תנאי — עוברות להיסטוריה כמו "בוצע" רגיל
+  const closeTasks=(upd,pred)=>{let u={...upd};USERS.forEach(name=>{const field=UF[name];splitTasks(u[field]||'').forEach(t=>{if(!pred(t,name))return;
+    const c=computeCompletion(u,field,t.line,_currentUserName);u={...u,[field]:c.newField,taskHistory:appendHistory(u.taskHistory,c.historyEntry)};});});return u;};
+  const addLine=(upd,name,text,due)=>{const field=UF[name];const st=stampTask(text,_currentUserName,due);const ex=(upd[field]||'').trim();return{...upd,[field]:ex?ex+'\n'+st:st};};
+  const isAuto=t=>[T_UPDATE,T_ASK].some(x=>String(t.text||'').startsWith(x));
+  const save=async(p,upd)=>{await saveWorkToManaged(upd);if(onUpdate)onUpdate(p._row,upd);};
+  // סיום הבדיקה עצמה: תוצאה חובה + מי ממשיך מול הלקוח. משימות הבודק נסגרות, ונפתחת משימה אחת לממשיך. הבדיקה נשארת פתוחה.
+  const finishCheck=async p=>{
+    const res=result.trim(),nx=nextWho||openerOf(p);
+    if(!res){setErr('חובה לכתוב את תוצאת הבדיקה');return;}
+    if(!USERS.includes(nx)){setErr('יש לבחור מי ממשיך מול הלקוח');return;}
     setBusy(true);setErr('');
     try{
-      const upd={...p,status:'',notes:done?prelimSetNote(prelimSetNote(p.notes,'תוצאה',res),'בדק',_currentUserName||''):p.notes};
+      let upd={...p,status:CHECKED,notes:prelimSetNote(prelimSetNote(prelimSetNote(prelimSetNote(p.notes,'תוצאה',res),'בדק',_currentUserName||''),'ממשיך',nx),'תזכורת','')};
+      upd=closeTasks(upd,(t,name)=>name===_currentUserName||isAuto(t));
+      upd=addLine(upd,nx,T_UPDATE+': '+res);
+      await save(p,upd);
+      await sendSummary(upd);
+      setFinishRow(null);setResult('');setNextWho('');flash('התוצאה נשמרה ונשלחה');
+    }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+  // לבדוק שוב — הבדיקה חוזרת לבודק עם הערה, והמשימות האוטומטיות נסגרות
+  const recheck=async p=>{
+    const note=recheckText.trim(),to=prelimNote(p.notes,'בדק');
+    if(!note){setErr('יש לכתוב מה לבדוק שוב');return;}
+    if(!USERS.includes(to)){setErr('לא רשום מי בדק. אפשר להוסיף משימה רגילה.');return;}
+    setBusy(true);setErr('');
+    try{
+      let upd={...p,status:'',notes:prelimSetNote(p.notes,'תזכורת','')};
+      upd=closeTasks(upd,t=>isAuto(t));
+      upd=addLine(upd,to,T_RECHECK+': '+note);
+      await save(p,upd);
+      sendTaskEmails(p,upd,user?.email).catch(()=>{});
+      setRecheckRow(null);setRecheckText('');flash('הבדיקה חזרה אל '+to);
+    }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+  // ממתין ללקוח עם תאריך תזכורת — משימה עם יעד למי שממשיך מול הלקוח
+  const waitClient=async p=>{
+    const who2=USERS.includes(prelimNote(p.notes,'ממשיך'))?prelimNote(p.notes,'ממשיך'):openerOf(p);
+    if(!/^\d{2}\/\d{2}\/\d{4}$/.test(waitDate)){setErr('יש לבחור תאריך תזכורת');return;}
+    if(!USERS.includes(who2)){setErr('לא ברור מי ממשיך מול הלקוח');return;}
+    setBusy(true);setErr('');
+    try{
+      let upd={...p,status:WAIT,notes:prelimSetNote(prelimSetNote(p.notes,'ממשיך',who2),'תזכורת',waitDate)};
+      upd=closeTasks(upd,t=>isAuto(t));
+      upd=addLine(upd,who2,T_ASK,waitDate);
+      await save(p,upd);
+      sendTaskEmails(p,upd,user?.email).catch(()=>{});
+      setWaitRow(null);setWaitDate('');flash('נרשמה תזכורת ל-'+waitDate);
+    }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy(false);}
+  };
+  // סגירת הבדיקה (בלי תיק) / פתיחה מחדש
+  const setStatus=async(p,done)=>{
+    setBusy(true);setErr('');
+    try{
+      let upd={...p,status:'',notes:prelimSetNote(p.notes,'תזכורת','')};
+      if(done)upd=closeTasks(upd,t=>isAuto(t));
       await api.put(`'ניהול תיקים'!E${p._row}`,[[done?PRELIM_DONE:PRELIM_OPEN]]);
       await api.put(`'ניהול תיקים'!B${p._row}`,[[done?todayHe():'']]);
       await saveWorkToManaged(upd);
-      if(done)await sendSummary(upd);
       await onReload();
-      setFinishRow(null);setResult('');
     }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
     finally{setBusy(false);}
   };
@@ -8298,17 +8368,22 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
 
         {openList.length===0&&!showForm&&<div style={{...card,textAlign:'center',color:'#9a8e84',fontSize:14,padding:36}}>אין בדיקות פתוחות</div>}
         {openList.map(p=>{
-          const price=prelimNote(p.notes,'מחיר חוזה'),todo=prelimNote(p.notes,'לבדוק'),src=prelimNote(p.notes,'פונה'),path=pathOf(p),ts=tasksOf(p),waiting=p.status===WAIT;
+          const price=prelimNote(p.notes,'מחיר חוזה'),todo=prelimNote(p.notes,'לבדוק'),src=prelimNote(p.notes,'פונה'),path=pathOf(p),ts=tasksOf(p),waiting=p.status===WAIT,checked=p.status===CHECKED;
+          const res=prelimNote(p.notes,'תוצאה'),cont=prelimNote(p.notes,'ממשיך'),remind=prelimNote(p.notes,'תזכורת');
+          const tag={fontFamily:'inherit',fontSize:12,fontWeight:600,borderRadius:20,padding:'2px 10px',marginInlineStart:10,verticalAlign:'middle'};
+          const closeAll=()=>{setTaskRow(null);setFinishRow(null);setRecheckRow(null);setWaitRow(null);setErr('');};
+          const plus14=()=>{const d=new Date();d.setDate(d.getDate()+14);const p2=n=>String(n).padStart(2,'0');return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
           const gp=[p._mc.block,p._mc.parcel].filter(Boolean).join(' / ');
           return(
           <div key={p._row} style={{...card,borderRight:`4px solid ${PRELIM_C}`}}>
             <div style={{display:'flex',justifyContent:'space-between',alignItems:'baseline',gap:10,flexWrap:'wrap'}}>
-              <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>{p.name}{waiting&&<span style={{fontFamily:'inherit',fontSize:12,fontWeight:600,color:'#92400e',background:'#fef3c7',border:'1px solid #f5d77a',borderRadius:20,padding:'2px 10px',marginInlineStart:10,verticalAlign:'middle'}}>{WAIT}</span>}</div>
+              <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>{p.name}{waiting&&<span style={{...tag,color:'#92400e',background:'#fef3c7',border:'1px solid #f5d77a'}}>{WAIT}{remind?' · תזכורת '+remind:''}</span>}{checked&&<span style={{...tag,color:'#166534',background:'#dcfce7',border:'1px solid #bbf7d0'}}>נבדק{cont?' · ממשיך: '+cont:''}</span>}</div>
               <div style={{fontSize:12,color:'#9a8e84',whiteSpace:'nowrap'}}>נפתחה {p._mc.openDate||'—'}</div>
             </div>
             <div style={{fontSize:13,color:'#6b5e50',margin:'4px 0 10px',display:'flex',gap:16,flexWrap:'wrap'}}>
               {src&&<span>פונה: {src}</span>}{price&&<span>מחיר חוזה: {price}</span>}{p._mc.phone&&<span>טלפון: {p._mc.phone}</span>}{gp&&<span>גוש / חלקה: {gp}</span>}{todo&&!ts.length&&<span>לבדוק: {todo}</span>}
             </div>
+            {res&&<div style={{fontSize:13.5,color:'#1a1510',background:'#f6f2ea',borderRight:`3px solid ${PRELIM_C}`,borderRadius:'0 8px 8px 0',padding:'7px 12px',marginBottom:10}}><b>תוצאה:</b> {res}{prelimNote(p.notes,'בדק')&&<span style={{color:'#9a8e84',fontSize:12}}>{'  · בדק: '+prelimNote(p.notes,'בדק')}</span>}</div>}
             <GushEdgeNote block={p._mc.block} parcel={p._mc.parcel} style={{marginBottom:10}}/>
             {ts.map((t,i)=>(
               <div key={i} style={{display:'flex',alignItems:'flex-start',gap:10,background:'#fbf8f2',border:'1px solid #ece4d6',borderRadius:9,padding:'7px 11px',marginBottom:6,fontSize:13}}>
@@ -8325,19 +8400,39 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
               </div>
             </div>}
             {finishRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
-              <div style={lbl}>תוצאת הבדיקה</div>
+              <div style={lbl}>תוצאת הבדיקה{req}</div>
+              <input value={result} onChange={e=>setResult(e.target.value)} style={{...iS,fontSize:13,marginBottom:8}} placeholder="מגיעים למחיר החוזה / לא מגיעים, עד 1,150,000" autoFocus/>
+              <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',fontSize:12,color:'#7a6a58'}}><span>מי ממשיך מול הלקוח:</span>
+                {USERS.map(u=>{const on=(nextWho||openerOf(p))===u;return <button key={u} type="button" onClick={()=>setNextWho(u)} style={{fontFamily:'inherit',fontSize:13,padding:'5px 15px',borderRadius:20,border:`1px solid ${on?uColor[u]:'#ddd0bb'}`,background:on?uColor[u]:'#fffdf8',color:on?'#fff':'#5a4e44',cursor:'pointer',fontWeight:on?600:500}}>{u}</button>;})}
+                <button onClick={()=>finishCheck(p)} disabled={busy} style={{...bt(true),marginInlineStart:'auto'}}>שמור ושלח</button>
+              </div>
+              <div style={{fontSize:11.5,color:'#9a8e84',marginTop:6}}>המשימות שלך בבדיקה ייסגרו, ולמי שממשיך תיפתח משימה לעדכן את הלקוח. הסיכום נשלח במייל לשלושתכם.</div>
+            </div>}
+            {recheckRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
+              <div style={lbl}>מה לבדוק שוב{req}{prelimNote(p.notes,'בדק')&&<span style={{color:'#9a8e84',fontWeight:400}}>{'  · חוזר אל '+prelimNote(p.notes,'בדק')}</span>}</div>
               <div style={{display:'flex',gap:8}}>
-                <input value={result} onChange={e=>setResult(e.target.value)} style={{...iS,fontSize:13}} placeholder="מגיעים למחיר החוזה / לא מגיעים, עד 1,150,000" autoFocus/>
-                <button onClick={()=>setStatus(p,true,result)} disabled={busy} style={bt(true)}>סיים</button>
+                <input value={recheckText} onChange={e=>setRecheckText(e.target.value)} style={{...iS,fontSize:13}} placeholder="למשל: הלקוח אומר שהדירה שופצה" autoFocus/>
+                <button onClick={()=>recheck(p)} disabled={busy} style={bt(true)}>החזר לבדיקה</button>
+              </div>
+            </div>}
+            {waitRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:8}}>
+              <div style={lbl}>תאריך תזכורת{req}</div>
+              <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                <input type="date" value={(m=>m?`${m[3]}-${m[2]}-${m[1]}`:'')((waitDate||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/))} onChange={e=>{const m=e.target.value.match(/^(\d{4})-(\d{2})-(\d{2})$/);setWaitDate(m?`${m[3]}/${m[2]}/${m[1]}`:'');}} style={{...iS,fontSize:13,width:170,cursor:'pointer'}}/>
+                <button onClick={()=>waitClient(p)} disabled={busy} style={bt(true)}>שמור</button>
+                <span style={{fontSize:11.5,color:'#9a8e84'}}>בתאריך הזה תופיע משימה לברר עם הלקוח: לסגור או לפתוח תיק.</span>
               </div>
             </div>}
             <div style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:4}}>
               {path&&!isMobile&&<button onClick={()=>openFolder(path)} style={bt(false)}><WinFolderIcon size={16}/>תיקייה</button>}
               {path&&!isMobile&&<button onClick={()=>openCaseAll(path)} title={OPEN_ALL_TITLE} style={bt(false)}><OpenAllIcon size={16}/>פתח הכול</button>}
               {p._mc.driveFolderLink&&<a href={p._mc.driveFolderLink} target="_blank" rel="noopener noreferrer" style={{...bt(false),textDecoration:'none'}}><Icon name="external" size={14}/>Drive</a>}
-              <button onClick={()=>{setTaskRow(taskRow===p._row?null:p._row);setFinishRow(null);setErr('');}} style={bt(false)}><Icon name="plus" size={14}/>משימה</button>
-              <button onClick={()=>setWaiting(p,!waiting)} disabled={busy} style={bt(false)}>{waiting?'חזר לטיפול':WAIT}</button>
-              <button onClick={()=>{setFinishRow(finishRow===p._row?null:p._row);setTaskRow(null);setResult('');}} style={bt(false)}>סיים בדיקה</button>
+              <button onClick={()=>{const o=taskRow===p._row;closeAll();if(!o)setTaskRow(p._row);}} style={bt(false)}><Icon name="plus" size={14}/>משימה</button>
+              {(checked||(waiting&&res))&&<button onClick={()=>{const o=recheckRow===p._row;closeAll();if(!o){setRecheckRow(p._row);setRecheckText('');}}} style={bt(false)}>לבדוק שוב</button>}
+              {waiting&&!res&&<button onClick={()=>setWaiting(p,false)} disabled={busy} style={bt(false)}>חזר לטיפול</button>}
+              <button onClick={()=>{const o=waitRow===p._row;closeAll();if(!o){setWaitRow(p._row);setWaitDate(remind||plus14());}}} style={bt(false)}>{waiting?'שנה תזכורת':WAIT}</button>
+              {!checked&&!(waiting&&res)&&<button onClick={()=>{const o=finishRow===p._row;closeAll();if(!o){setFinishRow(p._row);setResult(res||'');setNextWho('');}}} style={bt(false)}>סיים בדיקה</button>}
+              {(checked||waiting)&&<button onClick={()=>{if(confirm('לסגור את הבדיקה בלי לפתוח תיק?'))setStatus(p,true);}} disabled={busy} style={bt(false)}>סגור בדיקה</button>}
               <button onClick={()=>setConvert(p)} style={{...bt(true),marginInlineStart:'auto'}}>הפוך לתיק</button>
             </div>
           </div>);})}
