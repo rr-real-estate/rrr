@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v204'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v205'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -931,7 +931,7 @@ async function sendMissingDocsEmailFn(upd,prev,managedCases){
     await fetch(APPS_SCRIPT_URL,{
       method:'POST',
       mode:'no-cors',
-      body:JSON.stringify({type:'missingDocs',recipient,caseName:upd.name,missingDocs}),
+      body:JSON.stringify({type:'missingDocs',token:api.token||'',recipient,caseName:upd.name,missingDocs}),
     });
     alert('✅ מייל חוסרים נשלח ל: '+recipient);
   }catch(e){alert('❌ שגיאה בשליחת מייל חוסרים: '+e.message);}
@@ -1660,7 +1660,7 @@ function syncVisitCalendar(prev,upd,visitor){
     const parts=String(upd.name).split(' - ');
     const address=[parts[0],parts[1]].filter(Boolean).join(', ');
     const client=parts[2]||'';
-    const payload={type:'syncVisit',action:hasVisit?'upsert':'delete',caseNum,
+    const payload={type:'syncVisit',token:api.token||'',action:hasVisit?'upsert':'delete',caseNum,
       appraiser:upd.visitAppraiser||'',date:upd.visitDate||'',hours:upd.visitHours||'',
       address,phone:upd.visitPhone||'',notes:[upd.visitNotes||'',visitorLine(upd,visitor)].filter(Boolean).join('\n'),client};
     fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(payload)}).catch(()=>{});
@@ -1909,7 +1909,7 @@ function deleteVisitCalendar(name){
   try{
     const caseNum=(String(name||'').match(/\b(5\d{4})\b/)||[])[1]||'';
     if(!caseNum)return;
-    fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'syncVisit',action:'delete',caseNum})}).catch(()=>{});
+    fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'syncVisit',token:api.token||'',action:'delete',caseNum})}).catch(()=>{});
   }catch(e){}
 }
 
@@ -5233,7 +5233,7 @@ function ProjectsView({prelimTasks,onOpenPrelim,projects,closedTasks,onUpdate,us
     // בכתיבה — הפעלת אוטומציית שמאות (טריגר: שינוי סטטוס לבכתיבה בעמודה G)
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
-      if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum})}).catch(()=>{});
+      if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',token:api.token||'',tikNum})}).catch(()=>{});
     }
   };
 
@@ -5466,7 +5466,7 @@ function ClientView({projects,onUpdate,user,managed,onUpdateCase,settings,onDele
     if(managed)sendWritingMailFn(finalUpd,prev,managed).catch(()=>{});
     if(finalUpd.status==='בכתיבה'&&prev.status!=='בכתיבה'){
       const tikNum=(finalUpd.name.match(/\b(5\d{4})\b/)||[])[1];
-      if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum})}).catch(()=>{});
+      if(tikNum)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',token:api.token||'',tikNum})}).catch(()=>{});
     }
   };
 
@@ -6001,9 +6001,9 @@ function ManagedView({cases,rowCount,onUpdateCase,onAddCase,addProject,projects,
         }
         onAddCase({...form,_row:newRowNum,_raw:row,folder,closeDate:'',michael:''});
         // יצירת תיקייה ב-Drive
-        if(folder)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'newFolder',folderName:folder})}).catch(()=>{});
+        if(folder)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'newFolder',token:api.token||'',folderName:folder})}).catch(()=>{});
         // תיקון תאריכים + מילוי קישור Drive בעמודה Y
-        if(folder)setTimeout(()=>fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'afterNewCase',folderName:folder})}).catch(()=>{}),3000);
+        if(folder)setTimeout(()=>fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'afterNewCase',token:api.token||'',folderName:folder})}).catch(()=>{}),3000);
         // אם פעיל — הצג גם בתצוגת הפרויקטים (מאותה שורה מאוחדת, בלי שורה נפרדת)
         if(form.status==='בביצוע'&&folder&&addProject)addProject(parseProject(row,newRowNum-2));
         setAdding(false);
@@ -6132,7 +6132,7 @@ function ManagedView({cases,rowCount,onUpdateCase,onAddCase,addProject,projects,
           syncVisitCalendar(prev,upd,(cases||[]).find(c=>c._row===upd._row));
           sendVisitUpdateEmailFn(upd,prev,cases).catch(()=>{});
           sendWritingMailFn(upd,prev,cases).catch(()=>{});
-          if(upd.status==='בכתיבה'&&prev.status!=='בכתיבה'){const tk=(upd.name.match(/\b(5\d{4})\b/)||[])[1];if(tk)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',tikNum:tk})}).catch(()=>{});}
+          if(upd.status==='בכתיבה'&&prev.status!=='בכתיבה'){const tk=(upd.name.match(/\b(5\d{4})\b/)||[])[1];if(tk)fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'ktiva',token:api.token||'',tikNum:tk})}).catch(()=>{});}
         };
         return <ProjectDetailPanel project={proj} initialTab={initTab} writeFinal={writeFinal} onClose={()=>{setSelected(null);setInitTab(null);setWriteFinal(null);}} onSave={handleSaveWork}
           managed={cases} onUpdateCase={onUpdateCase}
@@ -6405,18 +6405,13 @@ function LoginScreen({onLogin,autoLogging}){
 function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onOpenProject,messages,onlineUsers,onPostMessage,onMarkRead,onDeleteMessage,onAddGeneralTask,onRequestAdded}){
   const isMobile=useIsMobile();
   const today=new Date();today.setHours(0,0,0,0);
-  const in7=new Date(today);in7.setDate(in7.getDate()+7);
-  const in14=new Date(today);in14.setDate(in14.getDate()+14);
 
   const activeProjs=projects.filter(p=>!CLIENT_STATUSES.includes(p.status));
   const clientProjs=projects.filter(p=>CLIENT_STATUSES.includes(p.status));
 
   const overdueProjs=activeProjs.filter(p=>{const d=p._dueD||p._expD;return d&&d<today;})
     .sort((a,b)=>(a._dueD||a._expD)-(b._dueD||b._expD));
-  const urgentProjs=activeProjs.filter(p=>{const d=p._dueD||p._expD;return d&&d>=today&&d<=in14;})
-    .sort((a,b)=>(a._dueD||a._expD)-(b._dueD||b._expD));
 
-  const parseNum=v=>{if(!v)return 0;const n=parseFloat(String(v).replace(/[^0-9.]/g,''));return isNaN(n)?0:n;};
 
   const teamStats=[
     {name:'יוסי',role:'שמאי',count:activeProjs.filter(p=>p.yossi).length,color:'#1a1510'},
@@ -7636,7 +7631,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   const pathOf=p=>bp?buildFolderPath(bp,p.name,PRELIM_OPEN):'';
   const openList=prelims.filter(p=>!p._done);
   const doneList=prelims.filter(p=>p._done).sort((a,b)=>b._row-a._row);
-  const post=body=>fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify(body)}).catch(()=>{});
+  const post=body=>fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({token:api.token||'',...body})}).catch(()=>{});
   const flash=t=>{setMsg(t);setTimeout(()=>setMsg(''),3000);};
 
   const create=async()=>{
