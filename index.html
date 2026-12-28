@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v203'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v204'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -96,7 +96,6 @@ const CARD_SHADOW='0 1px 2px rgba(20,17,13,0.04), inset -4px 0 9px -6px rgba(20,
 const CARD_SHADOW_HOVER='0 12px 28px -12px rgba(20,17,13,0.22), inset -4px 0 9px -6px rgba(20,17,13,0.4)';
 // מספר תיק — זהב, מרווח אותיות (כמו בראש כרטיס התיק)
 const CASE_NUM_STYLE={fontSize:12,fontWeight:600,color:GOLD2,letterSpacing:'0.08em',display:'inline-block',marginBottom:4};
-const pageTitle=(m)=>({fontFamily:SERIF,fontSize:m?22:28,fontWeight:500,color:INK,letterSpacing:'-0.01em',lineHeight:1.2});
 // הגדרות משתמש (נשמרות במכשיר — localStorage 'rrr_settings'):
 // defaultPerson ('' = כולם) · defaultDays · managedViewMode ('last'|'cards'|'table')
 // closedGroups {projects:[],clients:[],managed:[]} — קבוצות סטטוס שנפתחות סגורות · hiddenCals [] — יומנים מוסתרים בדף הבית
@@ -181,8 +180,6 @@ const PU={name:5,status:25,yossi:26,michael:27,feigi:28,notes:29,dueDate:30,expe
   visitHours:39,visitPhone:40,visitName:41,visitRole:42,visitNotes:43,postVisitDocs:44,postVisitComplete:45,
   fee:2,feeStatus:46,feeNotes:47,taskHistory:48,advanceAmount:49,feeCompletion:50,balance:51,
   visitAppraiser:52}; // BA — שמאי מבקר לתיאום (לניתוב ליומן)
-const WORK_FIRST_COL=25; // Z (0-based) — תחילת בלוק העבודה שנכתב ל"ניהול תיקים"
-const WORK_LAST_COL=52;  // BA (0-based)
 // עדיפות לביצוע (עמודה BB) — משותפת לכל המשרד. נשמרת כ-"מספר|סטטוס": המספר תקף רק כל עוד התיק באותו סטטוס,
 // כך ששינוי סטטוס (מהאתר, מהגיליון או מסקריפט) מאפס את העדיפות מעצמו. נכתבת בתא נפרד, לא כחלק מבלוק Z–BA.
 const PRIORITY_COL=53;   // BB (0-based)
@@ -1250,7 +1247,6 @@ function parseCoords(text){
 }
 
 // ═══════════════ HELPERS ══════════════════════════════════════════
-function colLetter(n){let s='';while(n>0){s=String.fromCharCode(64+((n-1)%26+1))+s;n=Math.floor((n-1)/26);}return s;}
 function parseDate(v){
   if(!v)return null; if(v instanceof Date)return isNaN(v)?null:v;
   const s=String(v).trim();
@@ -6419,10 +6415,8 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
     .sort((a,b)=>(a._dueD||a._expD)-(b._dueD||b._expD));
   const urgentProjs=activeProjs.filter(p=>{const d=p._dueD||p._expD;return d&&d>=today&&d<=in14;})
     .sort((a,b)=>(a._dueD||a._expD)-(b._dueD||b._expD));
-  const thisWeek=urgentProjs.filter(p=>{const d=p._dueD||p._expD;return d&&d<=in7;});
 
   const parseNum=v=>{if(!v)return 0;const n=parseFloat(String(v).replace(/[^0-9.]/g,''));return isNaN(n)?0:n;};
-  const totalFee=managed.reduce((s,c)=>s+parseNum(c.fee),0);
 
   const teamStats=[
     {name:'יוסי',role:'שמאי',count:activeProjs.filter(p=>p.yossi).length,color:'#1a1510'},
@@ -6452,34 +6446,6 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
           <Icon name={icon} size={16} color={GOLD2} stroke={1.7}/>{label}
         </div>
         {sub&&<div style={{fontSize:11.5,color:sub.includes('באיחור')?'#b4532a':'#8f8272',marginTop:3,fontWeight:400}}>{sub}</div>}
-      </div>
-    );
-  }
-
-  function UrgentRow({p,isOverdue}){
-    const d=p._dueD||p._expD;
-    const dStr=p.dueDate||p.expected||'';
-    const daysLeft=d?Math.round((d-today)/86400000):null;
-    const isToday=daysLeft===0;
-    const person=p.yossi?'יוסי':p.michael?'מיכאל':p.feigi?'פייגי':'';
-    const m=STATUS_META[p.status]||{bg:'#e8e8e8',fg:'#404040',dot:'#9e9e9e'};
-    const rowBg=isOverdue?'#fdf2f2':isToday?'#fdf6ee':'#faf8f4';
-    const badgeLabel=isOverdue?`${Math.abs(daysLeft)} ימים באיחור`:isToday?'היום':`בעוד ${daysLeft} ימים`;
-    const badgeBg=isOverdue?'#fef2f2':isToday?'#fff7ed':'#f3efe6';
-    const badgeFg=isOverdue?'#c0392b':isToday?'#b45309':'#6b5e50';
-    const badgeBdr=isOverdue?'#f0c0bb':isToday?'#f0d9a8':'#e0d8cc';
-    return(
-      <div style={{display:'flex',alignItems:'center',gap:10,padding:'9px 14px',borderBottom:'1px solid #f5f3ef',fontSize:13,flexWrap:'wrap',background:rowBg}}>
-        <div style={{display:'flex',flexDirection:'column',alignItems:'flex-start',gap:2,flexShrink:0}}>
-          <span style={{padding:'2px 8px',borderRadius:20,fontSize:11,fontWeight:500,whiteSpace:'nowrap',
-            background:badgeBg,color:badgeFg,border:`1px solid ${badgeBdr}`}}>
-            {badgeLabel}
-          </span>
-          {dStr&&<span style={{fontSize:10,color:badgeFg,opacity:0.75,paddingRight:2}}>{dStr}</span>}
-        </div>
-        <span style={{flex:1,fontWeight:600,color:'#1a1510',minWidth:120}}>{p.name}</span>
-        {person&&<span style={{padding:'2px 8px',borderRadius:20,fontSize:11,fontWeight:500,background:'#fef3c7',color:'#4b3400',border:'1px solid #d9af34'}}>{person}</span>}
-        <span style={{padding:'2px 8px',borderRadius:20,fontSize:11,fontWeight:600,background:m.bg,color:m.fg,border:`1px solid ${m.dot}44`}}>{p.status}</span>
       </div>
     );
   }
@@ -8440,7 +8406,6 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
     }
   },[managed]);
   const casesSrc=(managed&&managed.length)?managed:cachedCases;
-  const caseNums=[...new Set(casesSrc.map(c=>String(c.caseNum||'').trim()).filter(Boolean))];
   // בחירת תיק לפי מספר או שם: ברשימה מוצג שם התיק המלא (כולל המספר), ובבחירה נשמר מספר התיק. החדשים ראשונים.
   const {caseLabels,caseByLabel}=React.useMemo(()=>{
     const by={},seen=new Set(),closed={};
@@ -8456,43 +8421,12 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   const [online,setOnline]=React.useState(()=>navigator.onLine);
   const [syncing,setSyncing]=React.useState(false);
 
-  // ── מצלמה מובנית: צילום ושמירה מיידית לתת-תיקיית "ביקור בנכס" ──
+  // הודעה צפה קצרה במסך הביקור (העלאת קבצים)
   const [camMsg,setCamMsg]=React.useState('');
-  const [camOpen,setCamOpen]=React.useState(false);
-  useEsc(camOpen,()=>closeCam(),2000);
-  const [shotCount,setShotCount]=React.useState(0);
-  const [snapping,setSnapping]=React.useState(false);
-  const [flash,setFlash]=React.useState(false);
-  const [facing,setFacing]=React.useState('environment');
-  const [caps,setCaps]=React.useState({});
-  const [zoom,setZoom]=React.useState(null);
-  const [torch,setTorch]=React.useState(false);
-  const [camRes,setCamRes]=React.useState('');
   useVisitUp();   // מנוע העלאת קבצי הביקור (vu) — רינדור מחדש בכל שינוי
-  const videoRef=React.useRef(null);
-  const streamRef=React.useRef(null);
-  const trackRef=React.useRef(null);
-  const nativeRef=React.useRef(null);
   const matchedCase=casesSrc.find(c=>String(c.caseNum||'').trim()===String(f.caseNum||'').trim());
   const driveFolderId=(()=>{const m=String(matchedCase?.driveFolderLink||'').match(/[-\w]{25,}/);return m?m[0]:'';})();
   const visitFiles=vu.items.filter(x=>x.folderId===driveFolderId);   // הקבצים של התיק שנבחר
-  const photoName=()=>{const d=new Date();return 'ביקור - '+f.caseNum+' - '+p2(d.getDate())+'-'+p2(d.getMonth()+1)+'-'+d.getFullYear()+' '+p2(d.getHours())+'-'+p2(d.getMinutes())+'-'+p2(d.getSeconds())+'.jpg';};
-  const sendPhoto=async(dataUrl)=>{
-    if(!dataUrl)return false;
-    try{await fetch(APPS_SCRIPT_URL,{method:'POST',mode:'no-cors',body:JSON.stringify({type:'visitPhoto',tikNum:f.caseNum,folderId:driveFolderId,name:photoName(),dataUrl})});return true;}
-    catch(_){return false;}
-  };
-  // דחיסה חכמה — חדות גבוהה בגודל קובץ סביר
-  const toJpeg=(src)=>new Promise(res=>{
-    const img=new Image();
-    img.onload=()=>{const MAX=2560;let w=img.width,h=img.height;const sc=Math.min(1,MAX/Math.max(w,h));
-      w=Math.round(w*sc);h=Math.round(h*sc);
-      const cv=document.createElement('canvas');cv.width=w;cv.height=h;
-      const cx=cv.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(img,0,0,w,h);
-      res(cv.toDataURL('image/jpeg',0.92));};
-    img.onerror=()=>res('');
-    img.src=src;
-  });
   // ── העלאת תמונות/סרטונים בסוף הביקור (ישירות ל-Drive) ──
   const onPickVisitFiles=(e)=>{
     const list=Array.from(e.target.files||[]); e.target.value='';
@@ -8500,81 +8434,6 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
     if(!driveFolderId){setCamMsg('לתיק זה אין תיקיית Drive — לא ניתן להעלות');setTimeout(()=>setCamMsg(''),4000);return;}
     if(list.length)vu.add(list,driveFolderId,f.caseNum);
   };
-  const openCam=()=>{
-    if(!String(f.caseNum||'').trim()){setCamMsg('בחר תיק לפני צילום');setTimeout(()=>setCamMsg(''),3500);return;}
-    if(!navigator.onLine){setCamMsg('צילום דורש חיבור לאינטרנט');setTimeout(()=>setCamMsg(''),3500);return;}
-    setShotCount(0);setCamOpen(true);
-  };
-  React.useEffect(()=>{
-    if(!camOpen)return;
-    let active=true;
-    (async()=>{
-      try{
-        // בקשת הרזולוציה הגבוהה ביותר שהמכשיר תומך בה
-        const stream=await navigator.mediaDevices.getUserMedia({
-          video:{facingMode:{ideal:facing},width:{ideal:4096},height:{ideal:2160}},audio:false});
-        if(!active){stream.getTracks().forEach(t=>t.stop());return;}
-        streamRef.current=stream;
-        const track=stream.getVideoTracks()[0];trackRef.current=track;
-        const c=(track.getCapabilities&&track.getCapabilities())||{};
-        try{
-          const adv=[];
-          if(c.focusMode&&c.focusMode.indexOf('continuous')>-1)adv.push({focusMode:'continuous'});
-          const con={};
-          if(c.width&&c.height){con.width={ideal:c.width.max};con.height={ideal:c.height.max};}
-          if(adv.length)con.advanced=adv;
-          if(Object.keys(con).length)await track.applyConstraints(con);
-        }catch(_){}
-        const st=(track.getSettings&&track.getSettings())||{};
-        setCaps(c);setTorch(false);
-        setCamRes(st.width&&st.height?st.width+'×'+st.height:'');
-        setZoom(c.zoom?(st.zoom||c.zoom.min):null);
-        if(videoRef.current){videoRef.current.srcObject=stream;videoRef.current.play().catch(()=>{});}
-      }catch(e){setCamMsg('אין גישה למצלמה');setCamOpen(false);setTimeout(()=>setCamMsg(''),3500);}
-    })();
-    return()=>{active=false;trackRef.current=null;if(streamRef.current){streamRef.current.getTracks().forEach(t=>t.stop());streamRef.current=null;}};
-  },[camOpen,facing]);
-  const applyZoom=async(v)=>{setZoom(v);try{await trackRef.current.applyConstraints({advanced:[{zoom:v}]});}catch(_){}};
-  const toggleTorch=async()=>{const n=!torch;setTorch(n);try{await trackRef.current.applyConstraints({advanced:[{torch:n}]});}catch(_){}};
-  const snap=async()=>{
-    if(snapping)return;
-    const v=videoRef.current,track=trackRef.current;
-    setSnapping(true);setFlash(true);setTimeout(()=>setFlash(false),140);
-    try{
-      let raw='';
-      // ImageCapture — תמונת סטילס ברזולוציה המלאה של החיישן (חד בהרבה מפריים וידאו)
-      if(track&&window.ImageCapture){
-        try{
-          const blob=await new window.ImageCapture(track).takePhoto();
-          raw=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(blob);});
-        }catch(_){}
-      }
-      if(!raw&&v&&v.videoWidth){
-        const cv=document.createElement('canvas');cv.width=v.videoWidth;cv.height=v.videoHeight;
-        const cx=cv.getContext('2d');cx.imageSmoothingQuality='high';cx.drawImage(v,0,0);
-        raw=cv.toDataURL('image/jpeg',0.95);
-      }
-      const dataUrl=raw?await toJpeg(raw):'';
-      if(await sendPhoto(dataUrl))setShotCount(c=>c+1);
-    }catch(_){}
-    setSnapping(false);
-  };
-  // מצלמת הטלפון המקורית (כל התכונות, עם מסך אישור)
-  const onNativePhotos=async(e)=>{
-    const files=[...(e.target.files||[])];e.target.value='';
-    if(!files.length)return;
-    setCamMsg('שולח '+files.length+' תמונות...');
-    let ok=0;
-    for(const file of files){
-      try{
-        const raw=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(file);});
-        if(await sendPhoto(await toJpeg(raw)))ok++;
-      }catch(_){}
-    }
-    setShotCount(c=>c+ok);
-    setCamMsg('✓ '+ok+' תמונות נשמרו לתיקייה');setTimeout(()=>setCamMsg(''),4000);
-  };
-  const closeCam=()=>{setCamOpen(false);if(shotCount>0){setCamMsg('✓ '+shotCount+' תמונות נשמרו לתיקייה');setTimeout(()=>setCamMsg(''),4000);}};
 
   // ── טיוטה מקומית: שמירה אוטומטית של הטופס בזמן מילוי ──
   const DRAFT_KEY='rrVisitDraft';
@@ -8896,7 +8755,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       <div style={{maxWidth:760,margin:'0 auto'}}>
       {(()=>{   // כפתור צף "מסמכי התיק" — כשנבחר תיק שיש לו תיקיית Drive, ורק במצב מקוון
         const fid=(String((matchedCase&&matchedCase.driveFolderLink)||'').match(/\/folders\/([-\w]+)/)||[])[1];
-        if(!fid||offline||!api.token||camOpen)return null;
+        if(!fid||offline||!api.token)return null;
         return <>
           <button onClick={()=>setDocsOpen(true)} title="מסמכי התיק מה-Drive — בלי לעזוב את דף הביקור"
             style={{position:'fixed',bottom:isMobile?84:24,left:14,zIndex:450,background:INK,color:GOLD_PALE,border:`1px solid ${GOLD2}`,borderRadius:26,padding:'11px 18px',fontSize:14,fontWeight:700,fontFamily:'inherit',cursor:'pointer',boxShadow:'0 4px 16px rgba(0,0,0,0.28)',display:'flex',alignItems:'center',gap:7}}>
@@ -8934,37 +8793,6 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
         </div>;
       })(),document.body)}
       {camMsg&&<div style={{position:'fixed',top:isMobile?70:84,left:14,zIndex:460,background:'#1a1510',color:'#fff',padding:'8px 12px',borderRadius:9,fontSize:12,maxWidth:230,boxShadow:'0 4px 14px rgba(0,0,0,0.25)'}}>{camMsg}</div>}
-      {camOpen&&<div style={{position:'fixed',inset:0,zIndex:2000,background:'#000',display:'flex',flexDirection:'column'}}>
-        <video ref={videoRef} autoPlay playsInline muted style={{flex:1,width:'100%',height:'100%',objectFit:'cover',background:'#000'}}/>
-        {flash&&<div style={{position:'absolute',inset:0,background:'#fff',opacity:0.8}}/>}
-        <div style={{position:'absolute',top:14,right:14,left:14,display:'flex',justifyContent:'space-between',alignItems:'center',gap:8}}>
-          <button onClick={closeCam} style={{background:'rgba(0,0,0,0.55)',color:'#fff',border:'none',borderRadius:22,padding:'9px 18px',fontSize:15,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>✓ סיום</button>
-          <div style={{background:'rgba(0,0,0,0.55)',color:'#fff',borderRadius:22,padding:'7px 15px',fontSize:13,fontFamily:'inherit',textAlign:'center'}}>
-            {shotCount>0?shotCount+' נשמרו ✓':'תיק '+f.caseNum}
-            {camRes&&<div style={{fontSize:10,opacity:0.7}}>{camRes}</div>}
-          </div>
-        </div>
-        {/* זום */}
-        {caps.zoom&&zoom!==null&&<div style={{position:'absolute',bottom:132,left:24,right:24,display:'flex',alignItems:'center',gap:10}}>
-          <span style={{color:'#fff',fontSize:12,textShadow:'0 1px 3px #000'}}>×{Number(zoom).toFixed(1)}</span>
-          <input type="range" min={caps.zoom.min} max={caps.zoom.max} step={caps.zoom.step||0.1} value={zoom}
-            onChange={e=>applyZoom(Number(e.target.value))} style={{flex:1,accentColor:GOLD}}/>
-        </div>}
-        <div style={{position:'absolute',bottom:0,left:0,right:0,padding:'22px 22px 34px',display:'flex',justifyContent:'space-between',alignItems:'center',background:'linear-gradient(transparent,rgba(0,0,0,0.6))'}}>
-          <div style={{display:'flex',flexDirection:'column',gap:10,width:64}}>
-            <button onClick={()=>nativeRef.current&&nativeRef.current.click()} title="מצלמת הטלפון"
-              style={{width:46,height:46,borderRadius:'50%',border:'none',background:'rgba(255,255,255,0.2)',color:'#fff',fontSize:20,cursor:'pointer'}}>📱</button>
-            {caps.torch&&<button onClick={toggleTorch} title="פנס"
-              style={{width:46,height:46,borderRadius:'50%',border:'none',background:torch?GOLD:'rgba(255,255,255,0.2)',color:'#fff',fontSize:20,cursor:'pointer'}}>🔦</button>}
-          </div>
-          <button onClick={snap} disabled={snapping} aria-label="צלם"
-            style={{width:76,height:76,borderRadius:'50%',border:'5px solid rgba(255,255,255,0.9)',background:snapping?'#c9a24b':'#fff',cursor:'pointer',boxShadow:'0 0 0 3px rgba(0,0,0,0.35)',transition:'transform 0.08s',transform:snapping?'scale(0.92)':'scale(1)'}}/>
-          <div style={{width:64,display:'flex',justifyContent:'flex-end'}}>
-            <button onClick={()=>setFacing(x=>x==='environment'?'user':'environment')} title="החלף מצלמה"
-              style={{width:46,height:46,borderRadius:'50%',border:'none',background:'rgba(255,255,255,0.2)',color:'#fff',fontSize:19,cursor:'pointer'}}>🔄</button>
-          </div>
-        </div>
-      </div>}
       <div style={{marginBottom:18}}>
         {draftAt&&<div style={{marginTop:10,background:'#f0fdf4',border:'1px solid #bbf7d0',borderRadius:9,padding:'8px 13px',fontSize:12.5,color:'#166534'}}>{draftAt}</div>}
         {(!online||pending>0)&&<div style={{marginTop:10,background:online?'#fffbeb':'#fef2f2',border:'1px solid '+(online?'#fde68a':'#fecaca'),borderRadius:9,padding:'9px 13px',fontSize:12.5,color:online?'#92400e':'#991b1b',display:'flex',alignItems:'center',gap:10,flexWrap:'wrap'}}>
