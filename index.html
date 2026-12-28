@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v199'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v200'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -4236,7 +4236,8 @@ function ContactButtons({phone,email}){
       :<a href={'https://mail.google.com/mail/?view=cm&fs=1&to='+encodeURIComponent(mail)} target="_blank" rel="noopener noreferrer" style={b}>✉️ מייל</a>)}
   </div>;
 }
-// ── דף הכתיבה (מיכאל בלבד, תיק בסטטוס "בכתיבה") ──
+// ── דף הייצוא לוורד (מיכאל בלבד, בכל סטטוס; עד v199: "דף הכתיבה", רק בסטטוס "בכתיבה") ──
+// v200: נפתח ישר בשלב "שווי סופי"; גיליון "צור קובץ Word" כבר לא נוצר באקסל של תיק חדש, והייצוא לא דורס <תיק>.docx קיים.
 // 1. תיקים דומים שכבר קיבלו שווי (אותו בניין / אותו רחוב / אותו גוש), מהחדש לישן, עם ₪ למ"ר ברוטו ונטו.
 // 2. הממוצע למ"ר ברוטו / נטו שבכל גיליון מסונן באקסל של התיק (מהרחוב / ברוטו דומות / נטו דומות).
 // 3. "פתח אקסל" — פותח את קובץ האקסל עצמו במחשב; משם: גיליון "צור קובץ Word" ← ייצוא ← דף הכללים ← Word.
@@ -4245,7 +4246,7 @@ function ContactButtons({phone,email}){
 // שלבים: main (תיקים דומים + אקסל) ← final (אישור שווי + נתוני שיפוץ) ← export (דף הייצוא של Apps Script בתוך החלון: שמירה למאגר, כללים, Word).
 function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
   const emptyFinal={shovi:'',mahir:'',uluyot:'',karka:'',hatzaa:'',sium:'',makor:''};
-  const [step,setStep]=useState(final?'final':'main');
+  const [step,setStep]=useState('final');   // v200: הדף נפתח ישר בשלב השווי הסופי; תיקים דומים והאקסל — בלחיצה
   const [fv,setFv]=useState({...emptyFinal,...(final||{})});
   const [exportUrl,setExportUrl]=useState('');
   useEffect(()=>{if(final){setFv({...emptyFinal,...final});setExportUrl('');setStep('final');}},[final]);
@@ -4283,7 +4284,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
     }catch(e){setErr(e.message||String(e));}
     setLoading(false);
   };
-  useEffect(()=>{load();},[caseNum]);
+  useEffect(()=>{if(step==='main'&&!data&&!err)load();},[caseNum,step]);   // נטען רק כשנכנסים לשלב התיקים הדומים
   const doRebuild=async()=>{
     if(!window.confirm('לבנות מחדש את גיליונות העסקאות באקסל של תיק '+caseNum+'?\n\n• הגיליונות האוטומטיים (מעובד / מהרחוב / ברוטו דומות / נטו דומות / צור קובץ Word) יימחקו וייבנו מחדש לפי הכתובת והשטחים שבמאגר עכשיו. שינויים ידניים בהם יאבדו.\n• ערכי "שווי סופי" שכבר הוזנו נשמרים.\n• גיליונות שהוספת בעצמך לא נפגעים.\n\nלפני האישור: לסגור את קובץ האקסל אם הוא פתוח במחשב.'))return;
     setRebuild({busy:true});
@@ -4340,7 +4341,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
       <div style={{background:SAND,borderRadius:isMobile?0:18,width:isMobile?'100%':'min(1080px,97vw)',height:isMobile?'100%':'94dvh',display:'flex',flexDirection:'column',overflow:'hidden',boxShadow:'0 24px 60px rgba(0,0,0,0.35)',direction:'rtl'}}>
         <div style={{background:INK,padding:isMobile?'12px 14px':'16px 24px',display:'flex',alignItems:'center',gap:12,flexShrink:0}}>
           <div style={{flex:1,minWidth:0}}>
-            <div style={{fontSize:12,fontWeight:600,color:GOLD2,letterSpacing:'0.08em'}}>כתיבה · תיק {caseNum}</div>
+            <div style={{fontSize:12,fontWeight:600,color:GOLD2,letterSpacing:'0.08em'}}>ייצוא לוורד · תיק {caseNum}</div>
             <div style={{fontFamily:SERIF,fontSize:isMobile?16:20,color:GOLD_PALE,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{caseName}</div>
           </div>
           <button onClick={load} disabled={loading} title="טעינה מחדש של הנתונים" style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'6px 12px',color:'rgba(255,255,255,0.85)',cursor:loading?'wait':'pointer',fontSize:12.5,fontFamily:'inherit'}}>רענון</button>
@@ -4371,7 +4372,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
             </div>
             <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}>
               <button onClick={goExport} style={btn(true)}>שמור למאגר והמשך לכללים ←</button>
-              <button onClick={()=>setStep('main')} style={btn(false)}>→ חזרה לתיקים דומים ולאקסל</button>
+              <button onClick={()=>setStep('main')} style={btn(false)}>תיקים דומים ואקסל</button>
             </div>
           </div>
         </div>}
@@ -5011,10 +5012,10 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                   {bankDraft?.busy?<Spinner size={12} color={GOLD_PALE}/>:<Icon name="mail" size={14} color={GOLD2}/>}
                   <span style={{fontSize:11}}>{bankDraft?.busy?(bankDraft.text||'מכין טיוטה…'):'טיוטה לבנק'}</span>
                 </button>}
-                {caseNum&&!isGeneralTask&&form.status==='בכתיבה'&&USER_BY_EMAIL[(user?.email||'').toLowerCase()]==='מיכאל'&&<button onClick={()=>setWritingOpen(true)}
-                  title="דף הכתיבה: תיקים דומים שכבר הוערכו, ממוצעי האקסל של התיק ופתיחת האקסל"
+                {caseNum&&!isGeneralTask&&USER_BY_EMAIL[(user?.email||'').toLowerCase()]==='מיכאל'&&<button onClick={()=>setWritingOpen(true)}
+                  title="ייצוא לוורד: שווי סופי ← שמירה במאגר ← בחירת פורמט. קובץ Word קיים בתיקייה לא נדרס"
                   style={{background:GOLD2,border:`1px solid ${GOLD2}`,borderRadius:8,padding:'4px 12px',color:INK,cursor:'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit',fontWeight:600}}>
-                  <Icon name="pencil" size={13} color={INK}/><span style={{fontSize:11.5}}>כתיבה</span>
+                  <Icon name="pencil" size={13} color={INK}/><span style={{fontSize:11.5}}>ייצוא לוורד</span>
                 </button>}
                 {matchedCase&&!isGeneralTask&&<button onClick={openRename} title="שינוי שם התיק (עיר / רחוב / לקוח) — כולל שינוי שם התיקייה ב-Drive"
                   style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'4px 10px',color:'rgba(255,255,255,0.8)',cursor:'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit'}}>
