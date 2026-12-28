@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v201'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v202'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -1821,8 +1821,12 @@ async function googleApiError(resp,service){
   return new Error(`${service} החזיר שגיאה ${resp.status}${msg?': '+msg:''}`);
 }
 // ייצוא השומה ל-PDF דרך Word במחשב (פרוטוקול exportpdf:// — מותקן בקובץ ההגדרה, הגדרות ← המחשב הזה)
-function startWordPdfExport(winFolderPath,caseNum){
-  window.location.href='exportpdf:///'+encodeURIComponent(winFolderPath+'|'+caseNum);
+// win = לשונית ההתקדמות: ההפעלה יוצאת ממנה, כדי ששאלת האישור של כרום ("לפתוח את…?") תופיע בלשונית שמול העיניים
+// ולא תישאר מאחור בלשונית האתר (v202 — כך נתקע הייצוא בפרופיל כרום שעוד לא אישר "אפשר תמיד").
+function startWordPdfExport(winFolderPath,caseNum,win){
+  const url='exportpdf:///'+encodeURIComponent(winFolderPath+'|'+caseNum);
+  try{if(win&&!win.closed){win.location.href=url;return;}}catch(_){}
+  window.location.href=url;
 }
 // fullName = שם התיק המלא (נושא המייל). cas = התיק מ"כלל התיקים" (גוש/חלקה/מייל יועץ).
 // since = רגע הלחיצה (ms) — מחכים ל-PDF שיוצא מאז (Word במחשב ← סנכרון ל-Drive). onStatus — עדכון טקסט ההתקדמות.
@@ -1852,7 +1856,7 @@ async function createBankDraft({caseNum,fullName,cas,userEmail,since,onStatus}){
   let pdf=null;const t0=Date.now();
   while(!(pdf=await findPdf())){
     const waited=Date.now()-t0;
-    if(waited>150000)throw new Error('ה-PDF לא הגיע ל-Drive. אם Word לא ייצא קובץ — הורידו והריצו מחדש את קובץ ההגדרה (הגדרות ← המחשב הזה), ובדקו ש-Google Drive במחשב מסנכרן.');
+    if(waited>150000)throw new Error('ה-PDF לא הגיע ל-Drive. אם כרום שאל אם לפתוח את הייצוא — לאשר ולסמן "אפשר תמיד". אם Word לא ייצא קובץ — הורידו והריצו מחדש את קובץ ההגדרה (הגדרות ← המחשב הזה), ובדקו ש-Google Drive במחשב מסנכרן.');
     if(onStatus)onStatus(waited<6000?'word':'pdf',waited<6000?'מייצא את השומה ב-Word…':'ה-PDF נשמר — ממתין לסנכרון ל-Drive…');
     await new Promise(res=>setTimeout(res,2500));
   }
@@ -4077,7 +4081,7 @@ function WritingPanel({caseNum,caseName,folderPath,isMobile,onClose,final}){
                 </div>))}
             </div>
             <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:18}}>
-              <button onClick={goExport} style={btn(true)}>שמור למאגר והמשך לכללים ←</button>
+              <button onClick={goExport} style={btn(true)}>שמור והמשך לייצוא ←</button>
               <button onClick={()=>setStep('main')} style={btn(false)}>תיקים דומים ואקסל</button>
             </div>
           </div>
@@ -4172,7 +4176,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
     const fullName=String(matchedCase?.folder||project.name||'').trim();
     const popup=window.open('about:blank','_blank');   // נפתח מיד (בתוך הלחיצה) כדי שהדפדפן לא יחסום את החלון
     const prog=openDraftProgress(popup,fullName||('תיק '+caseNum));
-    startWordPdfExport(_fp,caseNum);                    // Word במחשב מייצא את השומה ל-PDF (זהה לייצוא ידני)
+    startWordPdfExport(_fp,caseNum,popup);                  // Word במחשב מייצא את השומה ל-PDF (זהה לייצוא ידני)
     const say=(stage,t)=>{setBankDraft({busy:true,text:t});prog.stage(stage,t);};
     say('word','מייצא את השומה ב-Word…');
     try{
