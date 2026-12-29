@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v208'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v209'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -514,10 +514,77 @@ function downloadRegFile(){
   document.body.removeChild(a);URL.revokeObjectURL(url);
 }
 
+// ══ התחשבנות אוטומטית (קובץ "התחשבנות 2027") — הרישום עצמו נעשה ב-Apps Script (type=acct), שורה אחת לתיק ══
+// עד ACCT_START נשארות תזכורות המייל הישנות. rid = מזהה בקשה, כדי שניסיון חוזר לא ירשום פעמיים.
+const ACCT_START=new Date(2027,0,1);
+const acctActive=()=>new Date()>=ACCT_START;
+const acctRid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+async function acctCall(q){
+  const qs=Object.keys(q).filter(k=>q[k]!==undefined&&q[k]!=='').map(k=>k+'='+encodeURIComponent(q[k])).join('&');
+  const j=await fetchScriptJson(`${APPS_SCRIPT_URL}?type=acct&${qs}&token=${encodeURIComponent(api.token||'')}`);
+  if(!j||!j.success)throw new Error((j&&j.error)||'שגיאה לא ידועה');
+  return j;
+}
+// חלון בחירה לתיק לא ברור: רגיל / תיק גדול / סכום אחר / לא לרשום. מחזיר {choice,amount}
+function acctAsk(name,info){
+  return new Promise(resolve=>{
+    const host=document.createElement('div');document.body.appendChild(host);
+    const root=ReactDOM.createRoot(host);
+    const done=v=>{root.unmount();host.remove();resolve(v);};
+    function Dlg(){
+      const [c,setC]=React.useState(info.suggest==='big'?'big':'regular');
+      const [amt,setAmt]=React.useState('');
+      const opts=[['regular',info.hasVisit?'רגיל: כתיבה + ביקור (550)':'רגיל (300)'],['big','תיק גדול (50%)'],['other','סכום אחר']];
+      const okAmt=c!=='other'||parseFloat(amt)>0;
+      return <div data-acctask="1" style={{position:'fixed',inset:0,zIndex:5000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:400,boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
+          <div style={{fontFamily:SERIF,fontSize:19,fontWeight:500,color:INK}}>רישום בהתחשבנות</div>
+          <div style={{fontSize:13.5,color:'#5a4e44',margin:'4px 0 4px',lineHeight:1.5}}>{name}</div>
+          <div style={{fontSize:13,color:'#7a6a58',marginBottom:12}}>{info.hasFee?'שכ"ט בתיק: '+Number(info.fee).toLocaleString('he-IL')+' כולל מע"מ':'אין עדיין שכ"ט בתיק'}</div>
+          <div style={{display:'flex',flexDirection:'column',gap:8,marginBottom:14}}>
+            {opts.map(([k,l])=><label key={k} style={{display:'flex',alignItems:'center',gap:10,minHeight:44,border:'1px solid '+(c===k?GOLD:'#ddd0bb'),background:c===k?'#fbf6e8':'#fff',borderRadius:10,padding:'0 13px',fontSize:15,fontWeight:c===k?700:500,color:INK,cursor:'pointer'}}>
+              <input type="radio" name="acctc" checked={c===k} onChange={()=>setC(k)} style={{width:18,height:18,accentColor:'#16a34a'}}/>{l}
+              {k==='other'&&c==='other'&&<input type="number" inputMode="decimal" autoFocus value={amt} onChange={e=>setAmt(e.target.value)} placeholder="סכום" style={{marginRight:'auto',width:110,height:34,border:'1px solid #ddd0bb',borderRadius:8,padding:'0 9px',fontSize:15,fontFamily:'inherit',direction:'ltr',textAlign:'right'}}/>}
+            </label>)}
+          </div>
+          <div style={{display:'flex',flexDirection:'column',gap:8}}>
+            <button disabled={!okAmt} onClick={()=>done({choice:c,amount:c==='other'?amt:''})} style={{width:'100%',minHeight:46,borderRadius:10,fontSize:15,fontWeight:700,fontFamily:'inherit',background:GOLD,color:'#1a0e00',border:'none',cursor:okAmt?'pointer':'default',opacity:okAmt?1:0.5}}>רישום</button>
+            <button onClick={()=>done({choice:'skip'})} style={{width:'100%',minHeight:46,borderRadius:10,fontSize:15,fontWeight:600,fontFamily:'inherit',background:'#fff',color:INK,border:'1px solid #ddd0bb',cursor:'pointer'}}>לא לרשום</button>
+          </div>
+        </div>
+      </div>;
+    }
+    root.render(<Dlg/>);
+  });
+}
+// כתיבה: "נכתב למעט" בהערות / "לבדיקה" ליוסי. תיק ברור נרשם לבד; תיק לא ברור — חלון בחירה. על כל תוצאה נשלח מייל מהסקריפט.
+async function acctWrite(next,why){
+  const base={ev:'write',row:next._row,name:next.name,why};
+  try{
+    const j=await acctCall({...base,rid:acctRid()});
+    if(j.need){
+      const ans=await acctAsk(next.name,j);
+      await acctCall({...base,choice:ans.choice,amount:ans.amount,rid:acctRid()});
+    }
+  }catch(e){
+    const msg='הרישום בהתחשבנות נכשל ('+(e.message||e)+'). יש להזין ידנית.';
+    api.sendEmail('mr@mrr.co.il','התחשבנות - הרישום נכשל - '+next.name,"<div dir='rtl' style='text-align:right;font-family:Arial'>רשמת '"+why+"'. "+msg+"</div>").catch(()=>{});
+    alert(next.name+'\n'+msg);
+  }
+}
+// שכ"ט / מקדמה / השלמה / עיגול ירוק השתנו — מעדכן את שורת התיק בהתחשבנות, אם יש כזאת (כל משתמש)
+function acctSync(prev,next){
+  if(!acctActive()||!next||!next._row||!next.name)return;
+  const ks=['fee','advanceAmount','feeCompletion','advNoVat','cmpNoVat'];
+  if(!ks.some(k=>String(prev[k]||'')!==String(next[k]||'')))return;
+  acctCall({ev:'sync',row:next._row,name:next.name,rid:acctRid()}).catch(e=>console.warn('התחשבנות - עדכון שכ"ט נכשל:',e.message));
+}
+
 // שולח מייל לבעל המשימה אם המשימה השתנתה ועורך ≠ בעלים + תזכורות עצמיות למיכאל
 async function sendTaskEmails(prev,next,editorEmail){
   const editorName=USER_BY_EMAIL[(editorEmail||'').toLowerCase()]||'מיכאל';
   const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+  acctSync(prev,next);
   for(const [field,ownerName,recipient] of TASK_FIELDS){
     if(next[field]&&next[field]!==prev[field]&&editorName!==ownerName){
       // רק השורות שנוספו עכשיו (לא כל שדה המשימות), מפוענחות; תגובה = ציטוט ⟪…⟫ + טקסט התגובה
@@ -548,7 +615,14 @@ async function sendTaskEmails(prev,next,editorEmail){
     }
   }
   // תזכורות עצמיות למיכאל (כמו Apps Script)
-  if(editorName==='מיכאל'){
+  if(editorName==='מיכאל'&&acctActive()&&next._row&&next.name){
+    // התחשבנות: אירוע כתיבה אחד לשמירה. "נכתב למעט" — כשנוסף להערות; "לבדיקה" — כשנוספה עכשיו משימה כזאת ליוסי
+    const nNow=parseNoteStamp(next.notes||'').text.includes('נכתב למעט'),nWas=parseNoteStamp(prev.notes||'').text.includes('נכתב למעט');
+    const yPrev=new Set(splitTasks(prev.yossi).map(t=>t.line));
+    const yNew=splitTasks(next.yossi).some(t=>!yPrev.has(t.line)&&t.text.includes('לבדיקה'));
+    if(nNow&&!nWas)acctWrite(next,'נכתב למעט');
+    else if(yNew)acctWrite(next,'לבדיקה');
+  }else if(editorName==='מיכאל'){
     const reminderHtml=(msg)=>"<div dir='rtl' style='text-align:right;font-family:Arial'>"+msg+"</div>";
     if(next.yossi&&next.yossi!==prev.yossi&&next.yossi.includes('לבדיקה')&&!parseNoteStamp(next.notes||'').text.includes('נכתב למעט')){
       api.sendEmail('mr@mrr.co.il','תזכורת תשלום - '+next.name,reminderHtml("רשמת 'לבדיקה' ליוסי. נא לעדכן תשלום.")).catch(()=>{});
@@ -8505,11 +8579,21 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   const [docsOpen,setDocsOpen]=React.useState(false);   // חלון "מסמכי התיק"
   // חלון אחד אחרי שמירת ביקור: העברה לבדיקה (סטטוס + משימה לפייגי) ו/או עדכון ללקוח. {num,name,date,to,status,mail}; status/mail: null | 'busy' | {ok} | {err}
   const [post,setPost]=React.useState(null);
-  const postBusy=!!post&&(post.status==='busy'||post.mail==='busy');
+  const postBusy=!!post&&(post.status==='busy'||post.mail==='busy'||post.acct==='busy');
   useEsc(!!post,()=>{if(!postBusy)setPost(null);},4000);
   const runPost=async(which)=>{
     if(!post||postBusy)return;
     const cur=post,set=p=>setPost(x=>x?{...x,...p}:x);
+    // התחשבנות (רק למיכאל): רישום הביקור, או מייל "לא נרשם" כשהסימון הוסר. רץ עם הכפתור הראשון שנלחץ
+    const acctP=(cur.acctShow&&!(cur.acct&&cur.acct.ok))?(async()=>{
+      set({acct:'busy'});
+      try{const j=await acctCall({ev:'visit',row:cur.cas._row,name:cur.name,choice:cur.acctOn?'':'skip',rid:cur.rid});set({acct:{ok:j.text||'נרשם ביקור בהתחשבנות'}});}
+      catch(e){
+        set({acct:{err:'הרישום בהתחשבנות נכשל: '+(e.message||e)}});
+        api.sendEmail('mr@mrr.co.il','התחשבנות - הרישום נכשל - '+cur.name,"<div dir='rtl' style='text-align:right;font-family:Arial'>סיימת ביקור. הרישום בהתחשבנות נכשל ("+(e.message||e)+"). יש להזין ידנית.</div>").catch(()=>{});
+      }
+    })():null;
+    if(which==='acct'){await acctP;return;}
     if(which!=='mail'&&!(cur.status&&cur.status.ok)){
       set({status:'busy'});
       try{const r=await onPostVisit(cur.num);set({status:{ok:'התיק עבר ל"בבדיקה לאחר ביקור" ונפתחה משימה לפייגי'+(r&&r.done?(r.done===1?' · משימת הביקור שלך סומנה כבוצעה':' · '+r.done+' משימות ביקור שלך סומנו כבוצעו'):'')}});}
@@ -8523,6 +8607,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
         set({mail:j&&j.success&&j.sent?{ok:'נשלח ללקוח מייל "בוצע ביקור"'}:{err:'המייל ללקוח לא נשלח: '+((j&&j.error)||'שגיאה לא ידועה')}});
       }catch(e){set({mail:{err:'לא התקבל אישור שהמייל נשלח — כדאי לבדוק ב"דואר יוצא" של המשרד לפני ניסיון נוסף'}});}
     }
+    if(acctP)await acctP;
   };
   const me=USER_BY_EMAIL[(user?.email||'').toLowerCase()]||'';
   const p2=n=>String(n).padStart(2,'0');
@@ -8885,7 +8970,8 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
           ?'נשמר במכשיר — יסונכרן אוטומטית כשיחזור האינטרנט'
           :((editRow?'הביקור עודכן ✓':'הביקור נשמר ✓')+' · הדוח מופק ונשמר לתיקיית "ביקור בנכס"'));
         if(!editRow&&onPostVisit&&String(f.caseNum||'').trim())setPost({num:String(f.caseNum).trim(),name:(matchedCase&&matchedCase.folder)||'',date:f.visitDate||'',queued,
-          to:!queued&&matchedCase&&matchedCase.folder&&f.visitDate?caseMailOptions(matchedCase):[],off:[],cas:matchedCase||null,status:null,mail:null});
+          to:!queued&&matchedCase&&matchedCase.folder&&f.visitDate?caseMailOptions(matchedCase):[],off:[],cas:matchedCase||null,status:null,mail:null,
+          acct:null,acctOn:true,rid:acctRid(),acctShow:!queued&&acctActive()&&_currentUserName==='מיכאל'&&!!(matchedCase&&matchedCase._row&&matchedCase.folder)});
         clearDraft();setF(blankForm());setEditRow(null);setEditOldDate('');
         window.scrollTo({top:0,behavior:'smooth'});
         setTimeout(()=>setMsg(''),4500);
@@ -8927,13 +9013,17 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
               <div><b>סטטוס:</b> "בבדיקה לאחר ביקור", ומשימה לפייגי</div>
               <div><b>מייל ללקוח:</b> {post.to.length?'"בוצע ביקור" אל:':post.queued?'הביקור עוד לא סונכרן — לא ניתן לשלוח עכשיו':'אין כתובת מייל בתיק'}</div>
               {post.to.length>0&&!mlOk&&<div style={{marginTop:7}}><MailPickList options={post.to} off={post.off} disabled={postBusy} onToggle={e=>setPost(x=>x?{...x,off:x.off.includes(e)?x.off.filter(y=>y!==e):[...x.off,e]}:x)}/></div>}
+              {post.acctShow&&!post.acct&&<label style={{display:'flex',alignItems:'center',gap:8,marginTop:7,cursor:'pointer',minHeight:30}}>
+                <input type="checkbox" checked={post.acctOn} disabled={postBusy} onChange={()=>setPost(x=>x?{...x,acctOn:!x.acctOn}:x)} style={{width:18,height:18,accentColor:'#16a34a'}}/>
+                <span><b>התחשבנות:</b> רישום ביקור</span></label>}
             </div>}
-            <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:post.status||post.mail?12:0}}>{line(post.status,'משנה סטטוס…')}{line(post.mail,'שולח מייל…')}</div>
+            <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:post.status||post.mail||post.acct?12:0}}>{line(post.status,'משנה סטטוס…')}{line(post.mail,'שולח מייל…')}{line(post.acct,'רושם בהתחשבנות…')}</div>
             <div style={{display:'flex',flexDirection:'column',gap:8}}>
               {both&&<button onClick={()=>runPost('all')} disabled={postBusy} style={btn(true)}>כן להכול</button>}
               {!stOk&&<button onClick={()=>runPost('status')} disabled={postBusy} style={btn(!both)}>{both?'רק סטטוס':'שנה סטטוס'}</button>}
               {canMail&&!mlOk&&<button onClick={()=>runPost('mail')} disabled={postBusy} style={btn(stOk)}>{both?'רק מייל ללקוח':'שלח מייל ללקוח'}</button>}
-              {all&&<button onClick={()=>setPost(null)} style={btn(true)}>סיום</button>}
+              {all&&post.acct&&post.acct.err&&<button onClick={()=>runPost('acct')} disabled={postBusy} style={btn(false)}>נסה שוב לרשום בהתחשבנות</button>}
+              {all&&<button onClick={()=>setPost(null)} disabled={postBusy} style={btn(true)}>סיום</button>}
             </div>
           </div>
         </div>;
