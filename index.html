@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v206'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v207'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3995,6 +3995,16 @@ function scriptErr(e){
 }
 // v206 — בניית גיליונות העסקאות באקסל של התיק (type=excelRebuild). משותף לחלון התיק (לכולם) ולמסך "תיקים דומים ואקסל".
 // מחזיר null אם המשתמש ביטל; אחרת {ok,text} או {err,text}.
+// v207 — בניית האקסל של בדיקה מקדמית (type=excelBuildPrelim): לפי שורת הבדיקה; הרחוב משם הבדיקה, השטחים מפרטי הבדיקה.
+async function buildPrelimExcel(row,name){
+  if(!window.confirm('לבנות את גיליונות העסקאות באקסל של הבדיקה "'+name+'"?\n\n• הגיליונות האוטומטיים (מעובד / מהרחוב / ברוטו דומות / נטו דומות) נמחקים ונבנים מחדש — שינויים ידניים בהם יאבדו.\n• צריך לסגור את האקסל במחשב לפני הבנייה.\n• הבנייה לוקחת כדקה.'))return null;
+  try{
+    const j=await fetchScriptJson(`${APPS_SCRIPT_URL}?type=excelBuildPrelim&row=${encodeURIComponent(row)}&token=${encodeURIComponent(api.token||'')}`,1);
+    if(!j.success)throw new Error(scriptErr(j.error));
+    const i=j.info||{};
+    return {ok:true,text:'✓ האקסל נבנה'+(i.streetName?' — רחוב: '+i.streetName:' — לא זוהה רחוב בשם הבדיקה')+((i.hasGross&&i.hasNet)?'':' · חסר שטח, לא כל הגיליונות נבנו')+'. הסנכרון למחשב לוקח כמה שניות.'};
+  }catch(e){return {err:true,text:'בניית האקסל נכשלה: '+(e.message||e)};}
+}
 async function rebuildCaseExcel(caseNum){
   if(!window.confirm('לבנות מחדש את גיליונות העסקאות באקסל של תיק '+caseNum+'?\n\n• הגיליונות האוטומטיים (מעובד / מהרחוב / ברוטו דומות / נטו דומות / צור קובץ Word) יימחקו וייבנו מחדש לפי הכתובת והשטחים שבמאגר עכשיו. שינויים ידניים בהם יאבדו.\n• ערכי "שווי סופי" שכבר הוזנו נשמרים.\n• גיליונות שהוספת בעצמך לא נפגעים.\n\nלפני האישור: לסגור את קובץ האקסל אם הוא פתוח במחשב.'))return null;
   try{
@@ -7655,6 +7665,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   const [personFilter,setPersonFilter]=React.useState('');
   const [collapsed,setCollapsed]=React.useState({'הסתיימה':true});
   const [panelRow,setPanelRow]=React.useState(null);
+  const [xlBuild,setXlBuild]=React.useState(null);   // v207 — בניית אקסל מחלון הבדיקה
   React.useEffect(()=>{if(autoOpenRow){setPanelRow(autoOpenRow);if(onAutoOpenConsumed)onAutoOpenConsumed();}},[autoOpenRow]);
   const bp=React.useMemo(()=>localStorage.getItem('folderBasePath')||'',[]);
   const todayHe=()=>{const d=new Date();const p2=n=>String(n).padStart(2,'0');return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
@@ -7801,7 +7812,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     try{
       await api.put(`'ניהול תיקים'!H${p._row}`,[[d.phone.trim()]]);
       await api.put(`'ניהול תיקים'!S${p._row}:T${p._row}`,[[d.block.trim(),d.parcel.trim()]]);
-      let notes=p.notes;[['מחיר חוזה',d.price],['פונה',d.source],['לבדוק',d.what]].forEach(([l,v])=>{if(prelimNote(notes,l)!==String(v||'').trim())notes=prelimSetNote(notes,l,v);});
+      let notes=p.notes;[['מחיר חוזה',d.price],['פונה',d.source],['לבדוק',d.what],['שטח ברוטו',d.gross],['שטח רשום',d.net]].forEach(([l,v])=>{if(prelimNote(notes,l)!==String(v||'').trim())notes=prelimSetNote(notes,l,v);});
       if(notes!==p.notes)await saveWorkToManaged({...p,notes});
       await onReload();flash('הפרטים נשמרו');
     }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
@@ -7865,7 +7876,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
   const groups=PRELIM_STAGES.map(([st,dot])=>[st,dot,shown.filter(p=>prelimStage(p)===st).sort((a,b)=>st==='הסתיימה'?b._row-a._row:a._row-b._row)]).filter(g=>g[2].length);
   const panel=panelRow?prelims.find(p=>p._row===panelRow):null;
   const closeAll=()=>{setTaskRow(null);setFinishRow(null);setRecheckRow(null);setWaitRow(null);setErr('');};
-  const closePanel=()=>{closeAll();setPanelRow(null);};
+  const closePanel=()=>{closeAll();setPanelRow(null);setXlBuild(null);};
   const plus14=()=>{const d=new Date();d.setDate(d.getDate()+14);const p2=n=>String(n).padStart(2,'0');return `${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`;};
   const inp={padding:'9px 14px',borderRadius:10,border:'1px solid #e0d5c5',fontSize:14,background:'#fff',outline:'none',fontFamily:'Heebo,sans-serif'};
   const sec={background:'#fff',borderRadius:14,padding:18,marginBottom:16,border:`1px solid ${LINE}`};
@@ -7891,6 +7902,9 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
                 {path&&!isMobile&&<button onClick={()=>openFolder(path)} title={path} style={hBtn}><WinFolderIcon size={15}/><span style={{fontSize:11}}>פתח תיקייה</span></button>}
                 {path&&!isMobile&&<button onClick={()=>openCaseAll(path)} title={OPEN_ALL_TITLE} style={hBtn}><OpenAllIcon size={15}/><span style={{fontSize:11}}>פתח הכול</span></button>}
                 {p._mc.driveFolderLink&&<a href={p._mc.driveFolderLink} target="_blank" rel="noopener noreferrer" style={hBtn}><DriveIcon size={14}/><span style={{fontSize:11}}>פתח בדרייב</span></a>}
+                <button onClick={async()=>{if(xlBuild?.busy)return;setXlBuild({busy:true});setXlBuild(await buildPrelimExcel(p._row,p.name));}} disabled={xlBuild?.busy} title="בונה את גיליונות העסקאות באקסל שבתיקיית הבדיקה, לפי הרחוב שבשם הבדיקה והשטחים שבפרטי הבדיקה" style={{...hBtn,cursor:xlBuild?.busy?'wait':'pointer'}}>
+                  {xlBuild?.busy?<Spinner size={12} color={GOLD_PALE}/>:<Icon name="list" size={14} color={GOLD2}/>}<span style={{fontSize:11}}>{xlBuild?.busy?'בונה אקסל… (כדקה)':'בניית אקסל'}</span></button>
+                {xlBuild&&!xlBuild.busy&&<span style={{fontSize:11.5,color:xlBuild.err?'#fca5a5':'#86efac',maxWidth:340}}>{xlBuild.text}</span>}
               </div>
             </div>
             {xBtn(closePanel)}
@@ -8035,7 +8049,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
 }
 // v206 — שדות הבדיקה שניתנים לעריכה בחלון. שם הבדיקה (עיר, רחוב, לקוח) הוא שם התיקייה ואינו נערך כאן.
 function PrelimDetails({p,busy,isMobile,onSave,extra}){
-  const init={phone:p._mc.phone||'',block:p._mc.block||'',parcel:p._mc.parcel||'',price:prelimNote(p.notes,'מחיר חוזה'),source:prelimNote(p.notes,'פונה'),what:prelimNote(p.notes,'לבדוק')};
+  const init={phone:p._mc.phone||'',block:p._mc.block||'',parcel:p._mc.parcel||'',price:prelimNote(p.notes,'מחיר חוזה'),source:prelimNote(p.notes,'פונה'),what:prelimNote(p.notes,'לבדוק'),gross:prelimNote(p.notes,'שטח ברוטו'),net:prelimNote(p.notes,'שטח רשום')};
   const [d,setD]=React.useState(init);
   const dirty=Object.keys(init).some(k=>String(d[k]||'').trim()!==String(init[k]||'').trim());
   const iS={width:'100%',padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:14,background:'#fffdf8',outline:'none',fontFamily:'inherit',boxSizing:'border-box'};
@@ -8050,6 +8064,8 @@ function PrelimDetails({p,busy,isMobile,onSave,extra}){
         {fld('price','מחיר חוזה')}
         {fld('block','גוש','numeric')}
         {fld('parcel','חלקה','numeric')}
+        {fld('gross','שטח ברוטו (מ"ר)','decimal')}
+        {fld('net','שטח רשום (מ"ר)','decimal')}
       </div>
       <div style={{marginTop:10}}>{fld('what','מה לבדוק')}</div>
       {extra.length>0&&<div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:12.5,color:'#7a6a58',marginTop:12}}>{extra.map(([l,v])=><span key={l}>{l}: <b style={{color:'#3a3228',fontWeight:600}}>{v}</b></span>)}</div>}
