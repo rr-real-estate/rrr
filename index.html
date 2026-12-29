@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v207'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v208'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -187,6 +187,8 @@ const COORDS_COL=54;     // BC (0-based) — קואורדינטות לניווט
 const CONTACT_COL=55;    // BD–BG (0-based) — איש קשר נוסף בתיק: שם, נייד, מייל, הערת שליחה
 const CONTACT_KEYS=['xName','xPhone','xEmail','xNote'];
 const VISITOR_COL=59;    // BH–BI (0-based) — שמאי חיצוני שעומד לצאת לביקור: שם, נייד (v203; מוזנים בלשונית ביקור כשהשיבוץ הוא "חיצוני")
+// BJ — "שכר טרחה ללא מעמ": נוסחה בגיליון (BJ2), האתר לא כותב אליה. BK–BL — "כן" = התקבול הזה בלי חילוץ מע"מ.
+const FEE_NOVAT_FLAG_COL=62; // BK מקדמה, BL השלמה (0-based)
 function parsePriority(raw,status){
   const m=String(raw||'').match(/^\s*(\d{1,2})\s*\|(.*)$/);
   if(!m||m[2].trim()!==String(status||'').trim())return '';
@@ -1201,7 +1203,7 @@ const api={
 };
 // כתיבה לתא בודד בעמודות התוספת של "ניהול תיקים" (BB עדיפות, BC קואורדינטות).
 // אם העמודה עדיין לא קיימת בגיליון — מוסיף עמודות עד שהיא קיימת, כותב כותרות ומנסה שוב.
-const EXTRA_HEADERS={BB:'עדיפות לביצוע',BC:'קואורדינטות',BD:'איש קשר נוסף',BE:'נייד איש קשר נוסף',BF:'מייל איש קשר נוסף',BG:'הערת שליחה',BH:'שם שמאי מבקר',BI:'נייד שמאי מבקר'};
+const EXTRA_HEADERS={BB:'עדיפות לביצוע',BC:'קואורדינטות',BD:'איש קשר נוסף',BE:'נייד איש קשר נוסף',BF:'מייל איש קשר נוסף',BG:'הערת שליחה',BH:'שם שמאי מבקר',BI:'נייד שמאי מבקר',BK:'מקדמה בלי מעמ',BL:'השלמה בלי מעמ'};
 const putExtraCell=(col,row,val)=>putExtraRange(`'ניהול תיקים'!${col}${row}`,[val]);
 // איש קשר נוסף: ארבעת השדות נכתבים יחד (BD–BG). גרש מוביל = טקסט, כדי שנייד לא יאבד את ה-0
 const putCaseContact=(row,o)=>putExtraRange(`'ניהול תיקים'!BD${row}:BG${row}`,CONTACT_KEYS.map(k=>{const v=String(o[k]||'').trim();return /^[\d=+\-']/.test(v)?"'"+v:v;}));
@@ -1301,6 +1303,7 @@ function parseProject(row,ri){
     fee:g(row,PU.fee),feeStatus:g(row,PU.feeStatus),feeNotes:g(row,PU.feeNotes),
     advanceAmount:g(row,PU.advanceAmount),feeCompletion:g(row,PU.feeCompletion),balance:g(row,PU.balance),
     taskHistory:g(row,PU.taskHistory),
+    advNoVat:g(row,FEE_NOVAT_FLAG_COL)==='כן',cmpNoVat:g(row,FEE_NOVAT_FLAG_COL+1)==='כן',
     priority:parsePriority(g(row,PRIORITY_COL),status),
     _expD:parseDate(g(row,PU.expected)),_dueD:parseDate(g(row,PU.dueDate)),_visitD:parseDate(g(row,PU.visitDate)),
   };
@@ -4365,6 +4368,18 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
       formRef.current=next;return next;
     });
   };
+  // עיגול ירוק במקדמה/בהשלמה: התקבול בלי חילוץ מע"מ. נשמר לתאים נפרדים (BK–BL); הנוסחה ב-BJ מחשבת לפיהם
+  const toggleNoVat=async(k)=>{
+    const was=!!formRef.current[k];
+    setFormSync(f=>({...f,[k]:!was}));
+    try{
+      const f=formRef.current;
+      await putExtraRange(`'ניהול תיקים'!BK${f._row}:BL${f._row}`,[f.advNoVat?'כן':'',f.cmpNoVat?'כן':'']);
+      await autoSave();
+    }catch(e){setFormSync(f=>({...f,[k]:was}));setErr('שמירת הסימון נכשלה: '+(e.message||e));}
+  };
+  const noVatDot=(k)=><button type="button" onClick={()=>toggleNoVat(k)} aria-pressed={!!form[k]} title={'בלי חילוץ מע"מ'}
+    style={{width:34,height:34,borderRadius:'50%',flex:'none',padding:0,cursor:'pointer',border:'2.5px solid #16a34a',background:form[k]?'#16a34a':'#fff',color:'#fff',fontSize:19,fontWeight:700,lineHeight:1,display:'flex',alignItems:'center',justifyContent:'center'}}>{form[k]?'✓':''}</button>;
   const autoSave=async()=>{
     if(savingRef.current){pendingSaveRef.current=true;return;}   // שמירה כבר רצה — לא מאבדים את השינוי, שומרים שוב כשתסתיים
     savingRef.current=true;setSaving(true);setErr('');dirtyRef.current=false;
@@ -5022,10 +5037,10 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                 <span style={{fontSize:12,fontWeight:500,color:'#7a6a58',marginRight:14}}>סטטוס תשלום</span>
                 <span style={{display:'inline-block',padding:'3px 14px',borderRadius:20,fontSize:16,fontWeight:600,lineHeight:1.4,background:_stC.bg,color:_stC.fg}}>{_st}</span>
               </div>
-              <div style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:10,marginBottom:10}}>
+              <div style={{display:'grid',gridTemplateColumns:'1fr',gap:10,marginBottom:10}}>
                 <div><FLabel>סכום שכ"ט מלא (₪)</FLabel>{inp('fee')}</div>
-                <div><FLabel>סכום מקדמה (₪)</FLabel>{inp('advanceAmount')}</div>
-                <div><FLabel>השלמת שכ"ט (₪)</FLabel>{inp('feeCompletion')}</div>
+                <div><FLabel>סכום מקדמה (₪)</FLabel><div style={{display:'flex',alignItems:'center',gap:10}}>{inp('advanceAmount')}{noVatDot('advNoVat')}</div></div>
+                <div><FLabel>השלמת שכ"ט (₪)</FLabel><div style={{display:'flex',alignItems:'center',gap:10}}>{inp('feeCompletion')}{noVatDot('cmpNoVat')}</div></div>
                 <div><FLabel>יתרת תשלום (מחושב)</FLabel>
                   <div style={{...iS,background:'#f0ede8',color:!_hasFee?'#6b5e50':(_bal>0?'#b45309':'#166534'),fontWeight:600,cursor:'default'}}>{balDisp}</div>
                 </div>
@@ -9175,7 +9190,7 @@ function App(){
   const loadAll=useCallback(async()=>{
     setLoading(true);setError('');
     try{
-      const rows=await api.get("'ניהול תיקים'!A2:BI"); // מקור מאוחד — מרשם + נתוני עבודה + עדיפות (BB)
+      const rows=await api.get("'ניהול תיקים'!A2:BL"); // מקור מאוחד — מרשם + נתוני עבודה + עדיפות (BB)
       const {managed,projects,closedTasks,prelims}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
@@ -9190,7 +9205,7 @@ function App(){
   const silentRefresh=useCallback(async()=>{
     if(!api.token)return;
     try{
-      const rows=await api.get("'ניהול תיקים'!A2:BI");
+      const rows=await api.get("'ניהול תיקים'!A2:BL");
       const {managed,projects,closedTasks,prelims}=buildCasesFromManaged(rows);
       setProjects(projects);
       setManaged(managed);
