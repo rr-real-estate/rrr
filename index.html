@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v209'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v210'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -375,6 +375,31 @@ function PrelimBadge({p,size='md'}){
 }
 function prelimCardLine(p){return [['מחיר חוזה','מחיר חוזה'],['תוצאה','תוצאה']].map(([l,k])=>{const v=prelimNote(p.notes,k);return v?l+': '+v:'';}).filter(Boolean).join(' · ');}
 function prelimNote(notes,label){const l=String(notes||'').split('\n').map(x=>x.trim()).find(x=>x.startsWith(label+':'));return l?l.slice(label.length+1).trim():'';}
+// v210 — תזכורת חד-פעמית למשרד וליוסי, 10 ימים אחרי שהבדיקה נבדקה (נשלחת מהאתר, בכניסה הראשונה של מישהו אחרי המועד)
+const PRELIM_CHK='נבדק בתאריך',PRELIM_REM='תזכורת התקדמות',PRELIM_REM_DAYS=10,PRELIM_REM_TO=['office@yrr.co.il','yr@yrr.co.il'];
+const _prelimRemSent=new Set();
+async function prelimProgressReminders(prelims){
+  for(const p of prelims||[]){
+    const d=prelimNote(p.notes,PRELIM_CHK);
+    if(!d||prelimNote(p.notes,PRELIM_REM)||_prelimRemSent.has(p._row))continue;
+    const days=noteDaysDiff(d);
+    if(days===null||days<PRELIM_REM_DAYS)continue;
+    _prelimRemSent.add(p._row);
+    try{
+      // קודם מסמנים בגיליון שנשלחה, ורק אז שולחים — כדי שלא תישלח פעמיים
+      await api.put(`'ניהול תיקים'!AD${p._row}`,/* AD = עמודת ההערות (PU.notes=29) */[[prelimSetNote(p.notes,PRELIM_REM,'נשלחה '+noteTodayStr())]]);
+      const esc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const res=prelimNote(p.notes,'תוצאה');
+      const html="<div dir='rtl' style='text-align:right;font-family:Arial,sans-serif;color:#14110d;max-width:640px'>"
+        +"<p style='margin:0 0 6px'>ב-"+esc(d)+" בוצעה בדיקה מקדמית:</p>"
+        +"<p style='margin:0 0 12px;font-size:16px'><b>"+esc(p.name)+"</b></p>"
+        +(res?"<div style='background:#f6f2ea;padding:12px 16px;border-right:4px solid #8c6239;border-radius:0 8px 8px 0;font-size:15px;line-height:1.7'><b>תוצאה:</b> "+esc(res)+"</div>":"")
+        +"<p style='font-size:15px;margin:12px 0 0'>לבדוק מול היועץ / הלקוח אם יש התקדמות.</p>"
+        +"<p style='color:#8f8272;font-size:12px;margin-top:10px'>תזכורת חד-פעמית ממערכת ניהול התיקים</p></div>";
+      for(const to of PRELIM_REM_TO)await api.sendEmail(to,'בדיקה מקדמית - לבדוק התקדמות: '+p.name,html);
+    }catch(e){console.warn('תזכורת בדיקה מקדמית נכשלה:',e.message||e);}
+  }
+}
 function prelimSetNote(notes,label,val){const ls=String(notes||'').split('\n').filter(x=>x.trim()&&!x.trim().startsWith(label+':'));if(val&&String(val).trim())ls.push(label+': '+String(val).trim());return ls.join('\n');}
 const FOLDER_STATUS_MAP={'הסתיים':'פרויקטים שהושלמו','בוטל':'בוטל',[PRELIM_OPEN]:PRELIM_DIR,[PRELIM_DONE]:PRELIM_DIR};
 // תת-התיקייה שבה אמורה לשבת תיקיית התיק לפי הסטטוס הכללי (בביצוע / ממתין → פרויקטים בביצוע)
@@ -2078,8 +2103,7 @@ function RichEditor({value,onChange,onFocus,onBlur,style,placeholder,autoFocus})
 // ═══════════════ NOTES WIDGET ═══════════════════════════════════
 // הערה בודדת ברשימה — נחתמת מחדש (שם + תאריך) רק אם הטקסט שלה באמת השתנה; ריקון = מחיקה
 function NoteEntryEditor({entry,isLast,onCommit,onOff,style}){
-  const diff=isLast?noteDaysDiff(entry.date):null;
-  const overdue=diff!==null&&diff>7;
+  // v210 — בלי סימון אדום על הערה ישנה: להערות אין תוקף
   const [localText,setLocalState]=React.useState(entry.text);
   const localRef=React.useRef(entry.text);
   const setLocalText=v=>{localRef.current=v;setLocalState(v);};
@@ -2096,13 +2120,11 @@ function NoteEntryEditor({entry,isLast,onCommit,onOff,style}){
         onChange={v=>setLocalText(v)}
         onFocus={()=>setFocused(true)}
         onBlur={handleBlur}
-        style={{...style,borderColor:overdue?'#dc2626':undefined}}/>
+        style={style}/>
       {(entry.date||onOff)&&(
-        <div style={{display:'flex',gap:8,alignItems:'center',marginTop:4,fontSize:11,
-          color:overdue?'#dc2626':'#9a8e84',fontWeight:overdue?700:400}}>
+        <div style={{display:'flex',gap:8,alignItems:'center',marginTop:4,fontSize:11,color:'#9a8e84'}}>
           {entry.date&&<span>{entry.date}</span>}
-          {entry.user&&<span style={{color:overdue?'#dc2626':'#7a6a58'}}>· {entry.user}</span>}
-          {overdue&&<span style={{background:'#fee2e2',color:'#dc2626',padding:'1px 7px',borderRadius:10,fontWeight:700}}>⚠️ {diff} ימים</span>}
+          {entry.user&&<span style={{color:'#7a6a58'}}>· {entry.user}</span>}
           {onOff&&<button type="button" onMouseDown={e=>e.preventDefault()} onClick={onOff}
             style={{marginRight:'auto',background:'#fff',border:'1px solid #ddd0bb',borderRadius:8,color:'#5a4e44',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',padding:'5px 12px',whiteSpace:'nowrap'}}>לא רלוונטי</button>}
         </div>
@@ -2868,7 +2890,22 @@ function WazeButton({c}){
 const CARD_ICON_COL={display:'flex',flexDirection:'column',alignItems:'center',gap:4};   // עמודת סמלים בכרטיס תיק (נייד)
 // ═══════════════ פניות ושיפורים לאתר ═══════════════
 // גיליון "פניות לאתר" (נוצר לבד בפנייה הראשונה): A מזהה · B תאריך · C מי פנה · D הפנייה · E סטטוס · F תשובה · G קבצים (שם|קישור, שורה לכל קובץ) · H עודכן
-const REQ_TAB='פניות לאתר',REQ_HEAD=['מזהה','תאריך','מי פנה','הפנייה','סטטוס','תשובה','קבצים','עודכן'];
+// v210 — עמודה I "פגישה": תאריך הפגישה השבועית שממנה הגיעה הנקודה (ריק = פנייה רגילה). נקודות כאלה מוצגות גם במסך "מה חדש"
+const REQ_TAB='פניות לאתר',REQ_HEAD=['מזהה','תאריך','מי פנה','הפנייה','סטטוס','תשובה','קבצים','עודכן','פגישה'];
+const REQ_MEET_BY='סיכום פגישה',REQ_USERS=['יוסי','מיכאל','פייגי'];
+const reqEsc=s=>String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n/g,'<br>');
+// מייל על פנייה (v210): פנייה חדשה → למיכאל · תשובה / "בוצע" → למי שפתח. לא נשלח למי שביצע את הפעולה בעצמו, ולא על נקודות מסיכום פגישה
+function reqMail(toName,subject,lead,text,answer){
+  const f=TASK_FIELDS.find(x=>x[1]===toName);
+  if(!f||toName===_currentUserName)return;
+  const html="<div dir='rtl' style='text-align:right;font-family:Arial,sans-serif;color:#14110d;max-width:640px'>"
+    +"<p style='margin:0 0 12px'>"+reqEsc(lead)+"</p>"
+    +"<div style='background:#f6f2ea;padding:14px 16px;border-right:4px solid #c49a28;border-radius:0 8px 8px 0;font-size:15px;line-height:1.6'>"+(reqEsc(text)||'(קובץ מצורף, בלי טקסט)')+"</div>"
+    +(answer?"<div style='background:#faf6ee;padding:12px 16px;margin-top:10px;border-radius:8px;font-size:15px;line-height:1.6'><b>תשובה:</b> "+reqEsc(answer)+"</div>":"")
+    +"<p style='color:#8f8272;font-size:12px;margin-top:10px'>נשלח ממסך פניות ושיפורים במערכת ניהול התיקים</p></div>";
+  api.sendEmail(f[2],subject,html).catch(e=>console.warn('מייל פנייה נכשל:',e.message||e));
+}
+const reqShort=t=>{const s=String(t||'').replace(/\s+/g,' ').trim();return s.length>60?s.slice(0,60)+'…':s;};
 const REQ_ST={'חדש':{bg:'#fef3c7',fg:'#92400e'},'בטיפול':{bg:'#dbeafe',fg:'#1e40af'},'בוצע':{bg:'#dcfce7',fg:'#166534'}};
 const REQ_MAX_MB=20;
 const reqCell=v=>{v=String(v==null?'':v);return /^[=+\-@']/.test(v)?"'"+v:v;};   // טקסט שמתחיל ב-= או + לא ייהפך לנוסחה
@@ -2877,10 +2914,18 @@ const reqFiles=v=>String(v||'').split('\n').map(l=>{const i=l.lastIndexOf('|');r
 const reqFileLine=x=>String(x.name||'קובץ').replace(/[|\n]/g,' ')+'|'+x.url;
 async function reqLoad(){
   let rows;
-  try{rows=await api.get(`'${REQ_TAB}'!A2:H`);}
+  try{rows=await api.get(`'${REQ_TAB}'!A2:I`);}
   catch(e){if(/unable to parse range/i.test(String(e.message)))return [];throw e;}   // הגיליון עוד לא נוצר
-  return (rows||[]).map((r,i)=>({_row:i+2,id:String(r[0]||''),date:r[1]||'',by:r[2]||'',text:r[3]||'',status:REQ_ST[r[4]]?r[4]:'חדש',answer:r[5]||'',files:r[6]||'',upd:r[7]||''})).filter(x=>x.id&&(x.text||x.files));
+  return (rows||[]).map((r,i)=>({_row:i+2,id:String(r[0]||''),date:r[1]||'',by:r[2]||'',text:r[3]||'',status:REQ_ST[r[4]]?r[4]:'חדש',answer:r[5]||'',files:r[6]||'',upd:r[7]||'',meet:String(r[8]||'').trim()})).filter(x=>x.id&&(x.text||x.files));
 }
+// סיכום פגישה שבועית (v210): כל שורה בנוסח הופכת לנקודה = פנייה פתוחה, "מי פנה" = סיכום פגישה, עמודה I = תאריך הפגישה
+async function reqAddMeeting(dateStr,lines){
+  await ensureSheetTab(REQ_TAB,REQ_HEAD);
+  await api.put(`'${REQ_TAB}'!I1`,[['פגישה']]);   // בגיליון שנוצר לפני v210 אין כותרת לעמודה
+  const t=Date.now(),now="'"+reqNow();
+  await api.append(`'${REQ_TAB}'!A:I`,lines.map((x,i)=>['p'+(t+i)+Math.random().toString(36).slice(2,5),now,REQ_MEET_BY,reqCell(x),'חדש','','','',"'"+dateStr]));
+}
+const reqMeetNum=d=>{const m=String(d||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);return m?(+m[3])*10000+(+m[2])*100+(+m[1]):0;};
 // עדכון פנייה: השורה מאותרת מחדש לפי המזהה, וה-patch מחושב מהמצב העדכני בגיליון
 async function reqUpdate(id,fn){
   const cur=(await reqLoad()).find(x=>x.id===id);
@@ -2918,6 +2963,8 @@ function SiteRequestButton({onAdded,label}){
   const [txt,setTxt]=React.useState('');
   const [files,setFiles]=React.useState([]);
   const [st,setSt]=React.useState(null);   // null | {busy:'טקסט'} | 'done' | {err} | {warn}
+  const [by,setBy]=React.useState('');     // v210 — מי פנה (ברירת מחדל: המשתמש הנוכחי); התשובה תישלח אליו במייל
+  const byName=by||_currentUserName||'';
   const busy=!!(st&&st.busy),sent=st==='done'||!!(st&&st.warn);
   const add=list=>{const a=Array.from(list||[]);if(a.length)setFiles(x=>[...x,...a]);};
   const close=()=>{if(busy)return;setOpen(false);if(sent){setTxt('');setFiles([]);}setSt(null);};
@@ -2930,7 +2977,8 @@ function SiteRequestButton({onAdded,label}){
       if(!t&&!up.ok.length)throw new Error(up.bad.join(' · '));
       setSt({busy:'שומר…'});
       await ensureSheetTab(REQ_TAB,REQ_HEAD);
-      await api.append(`'${REQ_TAB}'!A:H`,[['p'+Date.now()+Math.random().toString(36).slice(2,5),"'"+reqNow(),_currentUserName||'',reqCell(t),'חדש','',reqCell(up.ok.map(reqFileLine).join('\n')),'']]);
+      await api.append(`'${REQ_TAB}'!A:H`,[['p'+Date.now()+Math.random().toString(36).slice(2,5),"'"+reqNow(),byName,reqCell(t),'חדש','',reqCell(up.ok.map(reqFileLine).join('\n')),'']]);
+      reqMail('מיכאל','פנייה חדשה מ'+byName+': '+reqShort(t),(byName===_currentUserName?byName+' פתח/ה פנייה חדשה:':_currentUserName+' פתח/ה פנייה חדשה בשם '+byName+':'),t);
       if(onAdded)onAdded();else if(_reloadRequests)_reloadRequests();
       if(up.bad.length)setSt({warn:'הפנייה נרשמה, אבל לא עלו: '+up.bad.join(' · ')+'. אפשר לצרף שוב מתוך הפנייה.'});
       else{setSt('done');setTimeout(()=>{setOpen(false);setTxt('');setFiles([]);setSt(null);},1300);}
@@ -2948,6 +2996,9 @@ function SiteRequestButton({onAdded,label}){
           <div style={{fontSize:12.5,color:'#8a7d70',marginBottom:10}}>מה לשפר, להוסיף או לתקן?</div>
           <textarea value={txt} onChange={e=>setTxt(e.target.value)} rows={4} autoFocus disabled={busy||sent} placeholder="תיאור הפנייה, ובאיזה מסך זה..."
             style={{width:'100%',boxSizing:'border-box',padding:'10px 12px',borderRadius:10,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',outline:'none',resize:'vertical',lineHeight:1.5}}/>
+          {!sent&&<div style={{display:'flex',alignItems:'center',gap:7,flexWrap:'wrap',marginTop:10,fontSize:12.5,color:'#7a6a58'}}><span>מי פנה:</span>
+            {REQ_USERS.map(u=>{const on=byName===u;return <button key={u} type="button" disabled={busy} onClick={()=>setBy(u)} style={{fontFamily:'inherit',fontSize:12.5,padding:'4px 13px',borderRadius:20,border:`1px solid ${on?INK:'#ddd0bb'}`,background:on?INK:'#fff',color:on?GOLD_PALE:'#5a4e44',cursor:'pointer',fontWeight:on?600:500}}>{u}</button>;})}
+          </div>}
           {!sent&&<label style={{display:'inline-block',marginTop:10,border:`1.5px dashed ${GOLD}`,color:GOLD3,borderRadius:9,padding:'8px 14px',cursor:busy?'default':'pointer',fontSize:13,fontWeight:600}}>
             צרף תמונה או קובץ
             <input type="file" multiple disabled={busy} onChange={e=>{add(e.target.files);e.target.value='';}} style={{display:'none'}}/>
@@ -2985,21 +3036,28 @@ function RequestsView({requests,onReload,isMobile}){
       if(up.ok.length)await reqUpdate(r.id,c=>({files:[c.files,...up.ok.map(reqFileLine)].filter(Boolean).join('\n')}));
       if(up.bad.length){if(up.ok.length)await onReload();throw new Error('לא עלו: '+up.bad.join(' · '));}});};
   const list=[...(requests||[])].reverse(),openN=list.filter(x=>x.status!=='בוצע').length;
-  const show=list.filter(x=>flt==='הכול'||(flt==='בוצעו'?x.status==='בוצע':x.status!=='בוצע'));
+  // v210 — נקודות מסיכומי פגישות בסינון נפרד, כדי שלא יציפו את הפניות הרגילות
+  const MEET_F='סיכומי פגישות';
+  const show=list.filter(x=>flt==='הכול'||(flt==='בוצעו'?x.status==='בוצע':x.status!=='בוצע'&&(flt===MEET_F?!!x.meet:!x.meet)));
+  const setStatus=(r,v)=>run(r.id,async()=>{await reqUpdate(r.id,()=>({status:v}));
+    if(v==='בוצע'&&r.status!=='בוצע'&&!r.meet)reqMail(r.by,'הפנייה שלך בוצעה: '+reqShort(r.text),_currentUserName+' סימן/ה את הפנייה שלך כבוצעה:',r.text,r.answer);});
+  const saveAnswer=async r=>{const v=ans[r.id].trim();
+    if(await run(r.id,()=>reqUpdate(r.id,()=>({answer:v})))){endEdit(r.id);
+      if(v&&v!==r.answer&&!r.meet)reqMail(r.by,'תשובה לפנייה שלך: '+reqShort(r.text),_currentUserName+' ענה/תה לפנייה שלך:',r.text,v);}};
   const small={background:'#fff',border:'1px solid #ddd0bb',color:'#5a4e44',borderRadius:8,padding:'6px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'};
   const endEdit=id=>setAns(a=>{const n={...a};delete n[id];return n;});
   return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
     <PageHero isMobile={isMobile} flat title="פניות ושיפורים" subtitle={requests?(openN?(openN===1?'פנייה פתוחה אחת':openN+' פניות פתוחות'):'אין פניות פתוחות'):'טוען…'} req="פנייה חדשה"/>
-    <div style={{display:'flex',gap:8,marginBottom:14}}>{['פתוחות','בוצעו','הכול'].map(k=>
+    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{['פתוחות',MEET_F,'בוצעו','הכול'].map(k=>
       <button key={k} onClick={()=>setFlt(k)} style={{...small,background:flt===k?INK:'#fff',color:flt===k?GOLD_PALE:'#5a4e44'}}>{k}</button>)}</div>
     {err&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
     {requests&&!show.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>אין כאן פניות</div>}
     {show.map(r=>{const c=REQ_ST[r.status],ed=ans[r.id]!==undefined,et=txt[r.id]!==undefined,mine=canEdit||(!!_currentUserName&&r.by===_currentUserName),bz=busy===r.id;
       return <div key={r.id} data-req={r.id} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:12,opacity:bz?0.6:1}}>
         <div style={{display:'flex',alignItems:'center',gap:10,flexWrap:'wrap',marginBottom:8}}>
-          <b style={{fontSize:14,color:INK}}>{r.by||'—'}</b><span style={{fontSize:12,color:'#8a7d70'}}>{r.date}</span>
+          <b style={{fontSize:14,color:INK}}>{r.meet?REQ_MEET_BY+' '+r.meet:(r.by||'—')}</b>{!r.meet&&<span style={{fontSize:12,color:'#8a7d70'}}>{r.date}</span>}
           <span style={{marginRight:'auto'}}>{canEdit
-            ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הפנייה" onChange={e=>{const v=e.target.value;run(r.id,()=>reqUpdate(r.id,()=>({status:v})));}} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'5px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>{Object.keys(REQ_ST).map(k=><option key={k}>{k}</option>)}</select>
+            ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הפנייה" onChange={e=>setStatus(r,e.target.value)} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'5px 12px',fontSize:12.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer'}}>{Object.keys(REQ_ST).map(k=><option key={k}>{k}</option>)}</select>
             :<span style={{background:c.bg,color:c.fg,borderRadius:20,padding:'5px 14px',fontSize:12.5,fontWeight:600}}>{r.status}</span>}</span>
         </div>
         {r.text&&!et&&<div style={{fontSize:14.5,color:INK,lineHeight:1.6,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>}
@@ -3014,10 +3072,84 @@ function RequestsView({requests,onReload,isMobile}){
           {et&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={async()=>{const v=txt[r.id].trim();if(await run(r.id,()=>reqEditText(r.id,v)))endTxt(r.id);}}>שמור פנייה</button>}
           {et&&<button style={small} disabled={!!busy} onClick={()=>endTxt(r.id)}>ביטול</button>}
           {canEdit&&!ed&&<button style={small} disabled={!!busy} onClick={()=>setAns(a=>({...a,[r.id]:r.answer}))}>{r.answer?'ערוך תשובה':'כתוב תשובה'}</button>}
-          {ed&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={async()=>{const v=ans[r.id].trim();if(await run(r.id,()=>reqUpdate(r.id,()=>({answer:v}))))endEdit(r.id);}}>שמור תשובה</button>}
+          {ed&&<button style={{...small,background:INK,color:GOLD_PALE}} disabled={!!busy} onClick={()=>saveAnswer(r)}>שמור תשובה</button>}
           {ed&&<button style={small} disabled={!!busy} onClick={()=>endEdit(r.id)}>ביטול</button>}
         </div>
       </div>;})}
+  </div>;
+}
+// ═══════════════ מה חדש (v210) ═══════════════
+// סיכומי הפגישה השבועית בנקודות, לפי פגישה (החדשה למעלה). כל נקודה היא פנייה במסך "פניות ושיפורים",
+// והעיגול שלידה הוא הסטטוס של אותה פנייה — מעדכנים במקום אחד. הוספת סיכום ושינוי סטטוס: מיכאל.
+const NEWS_DOT={'חדש':'#d97706','בטיפול':'#2563eb','בוצע':'#16a34a'},NEWS_LBL={'חדש':'לטיפול','בטיפול':'בטיפול','בוצע':'טופל'};
+function NewsView({requests,onReload,isMobile}){
+  const canEdit=_currentUserName==='מיכאל';
+  const [open,setOpen]=React.useState(false);
+  const [date,setDate]=React.useState('');
+  const [txt,setTxt]=React.useState('');
+  const [busy,setBusy]=React.useState('');
+  const [err,setErr]=React.useState('');
+  React.useEffect(()=>{onReload();},[]);// eslint-disable-line
+  useEsc(open,()=>{if(busy)return;if(txt.trim()&&!escDiscardOk())return;setOpen(false);},4000);
+  const pts=(requests||[]).filter(x=>x.meet);
+  const meets=[...new Set(pts.map(x=>x.meet))].sort((a,b)=>reqMeetNum(b)-reqMeetNum(a));
+  const toISO=v=>{const m=String(v||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);return m?`${m[3]}-${m[2]}-${m[1]}`:'';};
+  const fromISO=v=>{const m=String(v||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}/${m[2]}/${m[1]}`:'';};
+  const lines=txt.split('\n').map(x=>x.replace(/^\s*(?:[-•*·]|\d+[.)])\s*/,'').trim()).filter(Boolean);
+  const save=async()=>{
+    if(!date||!lines.length||busy)return;
+    setBusy('new');setErr('');
+    try{await reqAddMeeting(date,lines);await onReload();setOpen(false);setTxt('');}
+    catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
+    finally{setBusy('');}
+  };
+  const setStatus=async(r,v)=>{setBusy(r.id);setErr('');
+    try{await reqUpdate(r.id,()=>({status:v}));await onReload();}
+    catch(e){setErr(e.message||String(e));}
+    finally{setBusy('');}};
+  const doneN=pts.filter(x=>x.status==='בוצע').length;
+  return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
+    <PageHero isMobile={isMobile} flat title="מה חדש" subtitle={requests?(pts.length?`${doneN} מתוך ${pts.length} נקודות טופלו`:'סיכומי הפגישות השבועיות'):'טוען…'}
+      actions={canEdit&&<button onClick={()=>{setDate(noteTodayStr());setErr('');setOpen(true);}}
+        style={{background:GOLD_PALE,color:INK,border:`1px solid ${GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
+        <Icon name="plus" size={15}/>סיכום פגישה</button>}/>
+    {err&&!open&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
+    {pts.length>0&&<div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:12.5,color:'#7a6a58',marginBottom:14}}>{Object.keys(NEWS_DOT).map(k=>
+      <span key={k} style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{width:11,height:11,borderRadius:'50%',background:NEWS_DOT[k]}}/>{NEWS_LBL[k]}</span>)}</div>}
+    {requests&&!pts.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>עדיין אין סיכומי פגישות</div>}
+    {meets.map(m=>{const list=pts.filter(x=>x.meet===m),dn=list.filter(x=>x.status==='בוצע').length;
+      return <div key={m} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'18px 22px',marginBottom:14}}>
+        <div style={{display:'flex',alignItems:'baseline',gap:12,flexWrap:'wrap',marginBottom:12,paddingBottom:10,borderBottom:`1px solid ${LINE2}`}}>
+          <span style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>פגישה שבועית · {m}</span>
+          <span style={{fontSize:12.5,color:'#8a7d70'}}>{dn} מתוך {list.length} טופלו</span>
+        </div>
+        {list.map(r=>{const c=REQ_ST[r.status];return <div key={r.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'7px 0',opacity:busy===r.id?0.5:1}}>
+          <span style={{width:12,height:12,borderRadius:'50%',background:NEWS_DOT[r.status],flex:'none',marginTop:5}}/>
+          <div style={{flex:1,minWidth:0}}>
+            <div style={{fontSize:14.5,color:r.status==='בוצע'?'#7a6a58':INK,lineHeight:1.55,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>
+            {r.answer&&<div style={{fontSize:13,color:'#6b5e50',lineHeight:1.5,marginTop:2,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.answer}</div>}
+          </div>
+          {canEdit
+            ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הנקודה" onChange={e=>setStatus(r,e.target.value)} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'4px 10px',fontSize:12,fontWeight:600,fontFamily:'inherit',cursor:'pointer',flex:'none'}}>{Object.keys(REQ_ST).map(k=><option key={k} value={k}>{NEWS_LBL[k]}</option>)}</select>
+            :<span style={{fontSize:12,color:c.fg,fontWeight:600,flex:'none',marginTop:2}}>{NEWS_LBL[r.status]}</span>}
+        </div>;})}
+      </div>;})}
+    {open&&ReactDOM.createPortal(
+      <div style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
+        <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
+          <div style={{fontFamily:SERIF,fontSize:18,fontWeight:500,color:INK,marginBottom:10}}>סיכום פגישה</div>
+          <div style={{display:'flex',alignItems:'center',gap:10,marginBottom:10,fontSize:13,color:'#5a4e44'}}><span>תאריך הפגישה</span>
+            <input type="date" value={toISO(date)} disabled={!!busy} onChange={e=>setDate(fromISO(e.target.value))} style={{padding:'7px 10px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',cursor:'pointer'}}/></div>
+          <textarea value={txt} onChange={e=>setTxt(e.target.value)} rows={12} autoFocus disabled={!!busy} placeholder="נקודה בכל שורה"
+            style={{width:'100%',boxSizing:'border-box',padding:'10px 12px',borderRadius:10,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',outline:'none',resize:'vertical',lineHeight:1.6}}/>
+          <div style={{fontSize:12.5,color:'#8a7d70',marginTop:6}}>{lines.length?lines.length+' נקודות. כל אחת תיפתח גם כפנייה בפניות ושיפורים.':'כל שורה היא נקודה אחת.'}</div>
+          {err&&<div style={{fontSize:12.5,color:'#b91c1c',marginTop:8}}>{err}</div>}
+          <div style={{display:'flex',gap:8,marginTop:14}}>
+            <button onClick={save} disabled={!date||!lines.length||!!busy} style={{background:INK,color:GOLD_PALE,border:'none',borderRadius:9,padding:'9px 20px',cursor:'pointer',fontSize:14,fontWeight:600,fontFamily:'inherit',opacity:(!date||!lines.length||busy)?0.5:1}}>{busy?'שומר…':'שמור'}</button>
+            <button onClick={()=>{if(!busy)setOpen(false);}} disabled={!!busy} style={{background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,borderRadius:9,padding:'9px 16px',cursor:'pointer',fontSize:14,fontFamily:'inherit'}}>ביטול</button>
+          </div>
+        </div>
+      </div>,document.body)}
   </div>;
 }
 // ═══════════════ לדיון (v189) ═══════════════
@@ -4452,8 +4584,9 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
       await autoSave();
     }catch(e){setFormSync(f=>({...f,[k]:was}));setErr('שמירת הסימון נכשלה: '+(e.message||e));}
   };
-  const noVatDot=(k)=><button type="button" onClick={()=>toggleNoVat(k)} aria-pressed={!!form[k]} title={'בלי חילוץ מע"מ'}
-    style={{width:34,height:34,borderRadius:'50%',flex:'none',padding:0,cursor:'pointer',border:'2.5px solid #16a34a',background:form[k]?'#16a34a':'#fff',color:'#fff',fontSize:19,fontWeight:700,lineHeight:1,display:'flex',alignItems:'center',justifyContent:'center'}}>{form[k]?'✓':''}</button>;
+  // v210 — עיגול קטן, בלי מלל צף, במסגרת רגילה; מסומן = מלא בירוק
+  const noVatDot=(k)=><button type="button" onClick={()=>toggleNoVat(k)} aria-pressed={!!form[k]} aria-label={'בלי חילוץ מע"מ'}
+    style={{width:20,height:20,borderRadius:'50%',flex:'none',padding:0,cursor:'pointer',border:'1px solid '+(form[k]?'#16a34a':'#e0d5c5'),background:form[k]?'#16a34a':'#fefcf8',color:'#fff',fontSize:12,fontWeight:700,lineHeight:1,display:'flex',alignItems:'center',justifyContent:'center'}}>{form[k]?'✓':''}</button>;
   const autoSave=async()=>{
     if(savingRef.current){pendingSaveRef.current=true;return;}   // שמירה כבר רצה — לא מאבדים את השינוי, שומרים שוב כשתסתיים
     savingRef.current=true;setSaving(true);setErr('');dirtyRef.current=false;
@@ -5111,24 +5244,25 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                 <span style={{fontSize:12,fontWeight:500,color:'#7a6a58',marginRight:14}}>סטטוס תשלום</span>
                 <span style={{display:'inline-block',padding:'3px 14px',borderRadius:20,fontSize:16,fontWeight:600,lineHeight:1.4,background:_stC.bg,color:_stC.fg}}>{_st}</span>
               </div>
-              <div style={{display:'grid',gridTemplateColumns:'1fr',gap:10,marginBottom:10}}>
-                <div><FLabel>סכום שכ"ט מלא (₪)</FLabel>{inp('fee')}</div>
-                <div><FLabel>סכום מקדמה (₪)</FLabel><div style={{display:'flex',alignItems:'center',gap:10}}>{inp('advanceAmount')}{noVatDot('advNoVat')}</div></div>
-                <div><FLabel>השלמת שכ"ט (₪)</FLabel><div style={{display:'flex',alignItems:'center',gap:10}}>{inp('feeCompletion')}{noVatDot('cmpNoVat')}</div></div>
-                <div><FLabel>יתרת תשלום (מחושב)</FLabel>
-                  <div style={{...iS,background:'#f0ede8',color:!_hasFee?'#6b5e50':(_bal>0?'#b45309':'#166534'),fontWeight:600,cursor:'default'}}>{balDisp}</div>
-                </div>
-              </div>
+              {/* v210 — ימין: שלושת השדות אחד מתחת לשני, במסגרת צרה (8 ספרות), והעיגול מימין לשדה · שמאל: המידע המחושב, היתרה בולטת */}
+              {(()=>{const fW={width:124,flex:'none'},gap=<span style={{width:20,flex:'none'}}/>;
+                const row=(label,k,dot)=><div><FLabel>{label}</FLabel><div style={{display:'flex',alignItems:'center',gap:8}}>{dot||gap}<div style={fW}>{inp(k)}</div></div></div>;
+                return <div style={{display:'flex',gap:isMobile?14:28,alignItems:'flex-start',flexWrap:'wrap',marginBottom:14}}>
+                  <div style={{display:'flex',flexDirection:'column',gap:10}}>
+                    {row('סכום שכ"ט מלא (₪)','fee')}
+                    {row('סכום מקדמה (₪)','advanceAmount',noVatDot('advNoVat'))}
+                    {row('השלמת שכ"ט (₪)','feeCompletion',noVatDot('cmpNoVat'))}
+                  </div>
+                  <div style={{flex:1,minWidth:190,padding:'14px 18px',background:'#fef9e8',borderRadius:10,border:`1px solid ${GOLD}66`}}>
+                    <div style={{fontSize:12,color:'#7a6a58'}}>יתרה לתשלום</div>
+                    <div style={{fontSize:30,fontWeight:600,lineHeight:1.25,color:!_hasFee?'#6b5e50':(_bal>0?'#b45309':'#166534')}}>{balDisp}</div>
+                    <div style={{display:'flex',gap:26,flexWrap:'wrap',marginTop:12,paddingTop:10,borderTop:`1px solid ${GOLD}44`}}>
+                      <div><div style={{fontSize:11,color:'#9a8e84'}}>שכ"ט מלא</div><div style={{fontSize:17,fontWeight:500,color:GOLD3}}>{form.fee?money(form.fee):'—'}</div></div>
+                      <div><div style={{fontSize:11,color:'#9a8e84'}}>שולם</div><div style={{fontSize:17,fontWeight:500,color:'#166534'}}>{money(_paid)}</div></div>
+                    </div>
+                  </div>
+                </div>;})()}
               <FLabel>הערות שכ"ט</FLabel>{inp('feeNotes',true)}
-              {form.fee&&<div style={{marginTop:16,padding:'14px 16px',background:'#fef9e8',borderRadius:10,border:`1px solid ${GOLD}66`}}>
-                <div style={{display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:12}}>
-                  <div><div style={{fontSize:11,color:'#9a8e84'}}>שכ"ט מלא</div><div style={{fontSize:20,fontWeight:500,color:GOLD3}}>{money(form.fee)}</div></div>
-                  <div><div style={{fontSize:11,color:'#9a8e84'}}>שולם</div><div style={{fontSize:20,fontWeight:500,color:'#166534'}}>{money(_paid)}</div></div>
-                  <div><div style={{fontSize:11,color:'#9a8e84'}}>יתרה</div><div style={{fontSize:20,fontWeight:500,color:!_hasFee?'#6b5e50':(_bal>0?'#b45309':'#166534')}}>{balDisp}</div></div>
-                </div>
-                <div style={{fontSize:12,color:'#6b5e50',marginTop:8}}>סטטוס: {_st}</div>
-                {form.feeNotes&&<div style={{fontSize:12,color:'#9a8e84',marginTop:2}}>{form.feeNotes}</div>}
-              </div>}
             </div>
           </div>);})()}
           {/* פרטים שנכנסים לשם התיק שונו — השם עצמו לא משתנה אוטומטית */}
@@ -6390,10 +6524,14 @@ function Sidebar({view,setView,user,onLogout,loading,counts,isMobile,drawerOpen,
           <span style={{flex:1}}>לדיון</span>
           {discN>0&&<span style={{fontSize:11.5,fontWeight:700,color:'#fff',background:DISC_C,borderRadius:20,padding:'1px 8px'}}>{discN}</span>}
         </button>
-        <button onClick={()=>handleNav('requests')} style={{display:'flex',alignItems:'center',gap:11,width:'100%',padding:'9px 14px',border:'none',borderRadius:8,background:view==='requests'?'#f1e7cf':'transparent',cursor:'pointer',fontSize:13.5,fontWeight:view==='requests'?600:400,color:view==='requests'?INK:'#5a4e44',fontFamily:'inherit',textAlign:'right'}}>
+        <button onClick={()=>handleNav('requests')} style={{display:'flex',alignItems:'center',gap:11,width:'100%',padding:'9px 14px',border:'none',borderRadius:8,background:view==='requests'?'#f1e7cf':'transparent',cursor:'pointer',fontSize:13.5,fontWeight:view==='requests'?600:400,color:view==='requests'?INK:'#5a4e44',fontFamily:'inherit',textAlign:'right',marginBottom:2}}>
           <Icon name="message" size={18} stroke={1.6} color={view==='requests'?GOLD2:'#a3957f'}/>
           <span style={{flex:1}}>פניות ושיפורים</span>
           {counts.requests>0&&_currentUserName==='מיכאל'&&<span style={{fontSize:11.5,fontWeight:700,color:'#fff',background:DISC_C,borderRadius:20,padding:'1px 8px'}}>{counts.requests}</span>}
+        </button>
+        <button onClick={()=>handleNav('news')} style={{display:'flex',alignItems:'center',gap:11,width:'100%',padding:'9px 14px',border:'none',borderRadius:8,background:view==='news'?'#f1e7cf':'transparent',cursor:'pointer',fontSize:13.5,fontWeight:view==='news'?600:400,color:view==='news'?INK:'#5a4e44',fontFamily:'inherit',textAlign:'right'}}>
+          <Icon name="list" size={18} stroke={1.6} color={view==='news'?GOLD2:'#a3957f'}/>
+          <span style={{flex:1}}>מה חדש</span>
         </button>
       </div>
       {/* קיצורים — פותחים תיקייה במחשב, לא לשונית באתר (לכן מופרדים מהניווט) */}
@@ -7812,9 +7950,11 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
       +summaryOf(p).map(([l,v])=>"<div><b>"+esc(l)+":</b> "+esc(v)+"</div>").join('')+"</div>"
       +(prelimNote(p.notes,'ממשיך')?"<p style='font-size:14px;margin:12px 0 0'><b>הצעד הבא:</b> לעדכן את הלקוח בתוצאה, באחריות "+esc(prelimNote(p.notes,'ממשיך'))+". הבדיקה נשארת פתוחה באתר עד שתיסגר או תהפוך לתיק.</p>":"")
       +"<p style='color:#8f8272;font-size:12px;margin-top:10px'>נשלח ממערכת ניהול התיקים</p></div>";
-    const fails=[];
-    for(const [,owner,rcpt] of TASK_FIELDS){try{await api.sendEmail(rcpt,'בדיקה מקדמית הסתיימה: '+p.name,html);}catch(e){fails.push(owner);}}
-    if(fails.length)setErr('הבדיקה נסגרה, אבל הסיכום לא נשלח ל: '+fails.join(', '));
+    // v210 — בלי מייל לכולם: הסיכום נשלח רק למי שממשיך מול הלקוח, ורק אם זה לא מי שסיים את הבדיקה
+    const to=prelimNote(p.notes,'ממשיך'),f=TASK_FIELDS.find(x=>x[1]===to);
+    if(!f||to===_currentUserName)return;
+    try{await api.sendEmail(f[2],'בדיקה מקדמית הסתיימה: '+p.name,html);}
+    catch(e){setErr('התוצאה נשמרה, אבל הסיכום לא נשלח אל '+to);}
   };
   // מי פתח את הבדיקה: נרשם בהערות ("פתח"); בבדיקות ישנות — מי שכתב את המשימה הראשונה
   const stampNum=st=>{const m=String(st||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0)).getTime():Infinity;};
@@ -7833,12 +7973,12 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     if(!USERS.includes(nx)){setErr('יש לבחור מי ממשיך מול הלקוח');return;}
     setBusy(true);setErr('');
     try{
-      let upd={...p,status:CHECKED,notes:prelimSetNote(prelimSetNote(prelimSetNote(prelimSetNote(p.notes,'תוצאה',res),'בדק',_currentUserName||''),'ממשיך',nx),'תזכורת','')};
+      let upd={...p,status:CHECKED,notes:prelimSetNote(prelimSetNote(prelimSetNote(prelimSetNote(prelimSetNote(prelimSetNote(p.notes,'תוצאה',res),'בדק',_currentUserName||''),'ממשיך',nx),'תזכורת',''),PRELIM_CHK,todayHe()),PRELIM_REM,'')};
       upd=closeTasks(upd,(t,name)=>name===_currentUserName||isAuto(t));
       upd=addLine(upd,nx,T_UPDATE+': '+res);
       await save(p,upd);
       await sendSummary(upd);
-      setFinishRow(null);setResult('');setNextWho('');flash('התוצאה נשמרה ונשלחה');
+      setFinishRow(null);setResult('');setNextWho('');flash('התוצאה נשמרה');
     }catch(e){setErr('השמירה נכשלה: '+(e.message||e));}
     finally{setBusy(false);}
   };
@@ -8036,9 +8176,9 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
               <input value={result} onChange={e=>setResult(e.target.value)} style={{...iS,fontSize:13,marginBottom:8}} placeholder="מגיעים למחיר החוזה / לא מגיעים, עד 1,150,000" autoFocus/>
               <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',fontSize:12,color:'#7a6a58'}}><span>מי ממשיך מול הלקוח:</span>
                 {USERS.map(u=>{const on=(nextWho||openerOf(p))===u;return <button key={u} type="button" onClick={()=>setNextWho(u)} style={{fontFamily:'inherit',fontSize:13,padding:'5px 15px',borderRadius:20,border:`1px solid ${on?uColor[u]:'#ddd0bb'}`,background:on?uColor[u]:'#fffdf8',color:on?'#fff':'#5a4e44',cursor:'pointer',fontWeight:on?600:500}}>{u}</button>;})}
-                <button onClick={()=>finishCheck(p)} disabled={busy} style={{...bt(true),marginInlineStart:'auto'}}>שמור ושלח</button>
+                <button onClick={()=>finishCheck(p)} disabled={busy} style={{...bt(true),marginInlineStart:'auto'}}>שמור</button>
               </div>
-              <div style={{fontSize:11.5,color:'#9a8e84',marginTop:6}}>המשימות שלך בבדיקה ייסגרו, ולמי שממשיך תיפתח משימה לעדכן את הלקוח. הסיכום נשלח במייל לשלושתכם.</div>
+              <div style={{fontSize:11.5,color:'#9a8e84',marginTop:6}}>המשימות שלך בבדיקה ייסגרו, ולמי שממשיך תיפתח משימה לעדכן את הלקוח. הסיכום נשלח במייל רק אליו.</div>
             </div>}
             {recheckRow===p._row&&<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginBottom:10}}>
               <div style={lbl}>מה לבדוק שוב{req}{by&&<span style={{color:'#9a8e84',fontWeight:400}}>{'  · חוזר אל '+by}</span>}</div>
@@ -8247,10 +8387,6 @@ function TasksView({projects,closedTasks,user,onAddTaskToProject,onAddGeneralTas
     <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
       <PageHero isMobile={isMobile} flat title="משימות" subtitle={`${sorted.length} משימות פתוחות`}
         actions={<>
-          <a href="https://myos.co.il/tasks/" target="_blank" rel="noopener noreferrer"
-            style={{background:MYOS_TEAL,color:'#fff',border:'none',borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',textDecoration:'none',display:'flex',alignItems:'center',gap:6}}
-            title="ניהול משימות כלליות ב-MyOS">
-            <Icon name="external" size={14}/>משימה כללית</a>
           <button onClick={()=>setShowForm(s=>!s)}
             style={{background:showForm?'transparent':GOLD_PALE,color:showForm?GOLD_PALE:INK,border:`1px solid ${showForm?`${GOLD2}88`:GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
             {showForm?<><Icon name="x" size={15}/>סגור</>:<><Icon name="plus" size={15}/>משימה חדשה</>}</button>
@@ -9309,6 +9445,8 @@ function App(){
     const id=setInterval(()=>{if(!document.hidden)silentRefresh();},15000);
     return()=>clearInterval(id);
   },[token,silentRefresh]);
+  // v210 — תזכורת התקדמות לבדיקות מקדמיות (חד-פעמית, 10 ימים אחרי שנבדקה)
+  useEffect(()=>{if(token&&prelims.length)prelimProgressReminders(prelims);},[token,prelims]);
   // Heartbeat נוכחות — כל 30 שניות
   const updatePresence=useCallback(async(uName)=>{
     if(!uName||!api.token)return;
@@ -9566,15 +9704,16 @@ function App(){
         {view==='prelim'&&<PrelimView prelims={prelims} cases={managedCases} rowCount={managed.length} user={user} isMobile={isMobile} onReload={silentRefresh} onAddTask={addTaskToProject} onCompleteTask={completeTask} onUpdate={updateProject} autoOpenRow={openPrelimRow} onAutoOpenConsumed={()=>setOpenPrelimRow(null)}/>}
         {view==='visit'&&<VisitFormView managed={managedCases} user={user} isMobile={isMobile} onPostVisit={sendToPostVisit}/>}
         {view==='requests'&&<RequestsView requests={requests} onReload={loadRequests} isMobile={isMobile}/>}
+        {view==='news'&&<NewsView requests={requests} onReload={loadRequests} isMobile={isMobile}/>}
         {view==='discuss'&&<DiscussView isMobile={isMobile}/>}
         {view==='reports'&&<ReportsView managed={managedCases} projects={projects}/>}
         {view==='settings'&&<SettingsView settings={settings} onSetting={onSetting} user={user} managed={managedCases} onUpdateFolderLinks={handleUpdateFolderLinks}/>}
       </div>
       {syncToast&&view!=='visit'&&<div style={{position:'fixed',bottom:isMobile?84:24,right:'50%',transform:'translateX(50%)',zIndex:900,background:'#166534',color:'#fff',padding:'11px 20px',borderRadius:11,fontSize:13.5,fontWeight:600,boxShadow:'0 6px 20px rgba(0,0,0,0.3)'}}>{syncToast}</div>}
-      {/* כפתורים מרחפים — משימה / ביקור בנכס (מוסתרים גם בתוך המסכים עצמם) */}
+      {/* כפתור מרחף — ביקור בנכס (מוסתר גם בתוך המסכים עצמם). v210: הכפתור "משימה חדשה" הוסר */}
       {!['projects','clients','managed','tasks','visit'].includes(view)&&(
         <div style={{position:'fixed',left:isMobile?14:24,bottom:isMobile?84:24,zIndex:450,display:'flex',flexDirection:'column',gap:10,alignItems:'flex-start'}}>
-          {[{id:'tasks',icon:'checkCircle',label:'משימה חדשה'},{id:'visit',icon:'building',label:'ביקור בנכס'}].map(fb=>(
+          {[{id:'visit',icon:'building',label:'ביקור בנכס'}].map(fb=>(
             <button key={fb.id} onClick={()=>setView(fb.id)} title={fb.label}
               style={{height:isMobile?50:46,minWidth:isMobile?50:148,padding:isMobile?0:'0 20px 0 16px',borderRadius:999,
                 border:`1px solid ${GOLD2}66`,background:INK,color:GOLD_PALE,cursor:'pointer',
