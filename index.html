@@ -81,7 +81,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v219'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v220'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3021,11 +3021,11 @@ async function reqUpdate(id,fn){
   await api.put(`'${REQ_TAB}'!E${cur._row}:H${cur._row}`,[[n.status,reqCell(n.answer),reqCell(n.files),"'"+reqNow()]]);
 }
 // עריכת נוסח הפנייה (v191): עמודה D בלבד + "עודכן"; השורה מאותרת מחדש לפי המזהה
-// הסרת נקודה מסיכום פגישה (v218): מרוקנת את עמודה I. השורה לא נמחקת — הנקודה נשארת כפנייה ב"פניות ושיפורים".
+// הסרת נקודה מסיכום פגישה (v220): מרוקנת את כל השורה (A–I), כך שהנקודה יורדת גם מ"פניות ושיפורים". רק שורה של נקודת פגישה.
 async function reqUnmeet(id){
   const cur=(await reqLoad()).find(x=>x.id===id);
-  if(!cur)throw new Error('הנקודה לא נמצאה בגיליון');
-  await api.put(`'${REQ_TAB}'!I${cur._row}`,[['']]);
+  if(!cur||!cur.meet)throw new Error('הנקודה לא נמצאה בגיליון');
+  await api.put(`'${REQ_TAB}'!A${cur._row}:I${cur._row}`,[Array(9).fill('')]);
 }
 async function reqEditText(id,text){
   const cur=(await reqLoad()).find(x=>x.id===id);
@@ -3231,7 +3231,7 @@ function NewsView({requests,onReload,isMobile}){
     finally{setBusy('');}};
   const doneN=pts.filter(x=>x.status==='בוצע').length;
   const removePt=async r=>{
-    if(!window.confirm('להסיר את הנקודה מסיכום הפגישה?\n\n'+r.text+'\n\nהיא תישאר ב"פניות ושיפורים".'))return;
+    if(!window.confirm('למחוק את הנקודה?\n\n'+r.text+'\n\nהיא תימחק גם מ"פניות ושיפורים".'))return;
     setBusy(r.id);setErr('');
     try{await reqUnmeet(r.id);await onReload();}catch(e){setErr(e.message||String(e));}finally{setBusy('');}
   };
