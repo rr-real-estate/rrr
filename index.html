@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v210'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v211'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -1783,6 +1783,7 @@ const VISIT_CALS=[
   {id:'yossi',label:'יוסי',color:'#1a1510'},
   {id:'michael',label:'מיכאל',color:GOLD2},
   {id:'general',label:'כללי',color:'#8a7a68'},
+  {id:'office',label:'משרד',color:'#3b6ea5'},
 ];
 // קריאה ל-Apps Script (GET) עם ניסיונות חוזרים — ה-Web App של Google נכשל לסירוגין
 // ("Failed to fetch" / דף שגיאה במקום JSON). 3 ניסיונות, ורק אז שגיאה.
@@ -6976,7 +6977,7 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
           const tomorrowKey=localDayKey(new Date(todayD.getTime()+86400000));
           const calColor=Object.fromEntries(VISIT_CALS.map(c=>[c.id,c.color]));
           const list=(myVisits||[])
-            .filter(ev=>!myCalId||ev.cal===myCalId)
+            .filter(ev=>ev.cal!=='office'&&(!myCalId||ev.cal===myCalId))
             .map(ev=>{const d=ev.allDay?new Date(ev.start+'T00:00'):new Date(ev.start);return{...ev,_d:d,_key:localDayKey(d),
               _t:ev.allDay?'':d.toLocaleTimeString('he-IL',{hour:'2-digit',minute:'2-digit'})};})
             .sort((a,b)=>a._d-b._d);
@@ -9557,7 +9558,7 @@ function App(){
   },[projects,closedTasks,prelims,updateProject]);
   // סיום ביקור בלחיצה אחת: סטטוס "בבדיקה לאחר ביקור", תאריך לביצוע = היום,
   // משימות הביקור של המשתמש מסומנות כבוצעו, ונפתחת לפייגי משימה "לבדיקה לאחר ביקור".
-  const sendToPostVisit=useCallback(async(caseNum)=>{
+  const sendToPostVisit=useCallback(async(caseNum,opt)=>{
     const num=String(caseNum||'').trim();
     const p=projects.find(x=>projCaseNum(x)===num);
     if(!p)throw new Error('תיק '+num+' לא נמצא ברשימת הפרויקטים הפעילים');
@@ -9565,7 +9566,7 @@ function App(){
     const d=new Date(),p2=n=>String(n).padStart(2,'0');
     let upd={...p,status:'בבדיקה לאחר ביקור',dueDate:`${p2(d.getDate())}/${p2(d.getMonth()+1)}/${d.getFullYear()}`};
     let done=0;
-    if(myField){
+    if(myField&&!(opt&&opt.keepMine)){
       splitTasks(p[myField]).filter(t=>/ביקור|לבקר|מבקר/.test(t.text)).forEach(t=>{
         const {newField,historyEntry}=computeCompletion(upd,myField,t.line,_currentUserName);
         upd={...upd,[myField]:newField,taskHistory:appendHistory(upd.taskHistory,historyEntry)};done++;
@@ -9583,6 +9584,39 @@ function App(){
     if(upd.status!==p.status)syncStatusToManaged(managed,upd.name,upd.status,updateCase).catch(()=>{});
     return {done,name:p.name};
   },[projects,managed,user,updateProject,updateCase]);
+  // ── ביקור של שמאי חיצוני (v211): דוח הביקור הגיע לגיליון "ביקורים" ← התיק עובר לבד ל"בבדיקה לאחר ביקור" + משימה לפייגי;
+  //    פייגי נשאלת פעם אחת אם לשלוח ללקוח מייל "בוצע ביקור". רץ פעם אחת בכל כניסה לאתר.
+  const extVisitRan=React.useRef(false);
+  useEffect(()=>{
+    if(!token||!projects.length||extVisitRan.current)return;
+    extVisitRan.current=true;
+    (async()=>{
+      try{
+        const ST='תואם ביקור',AFTER='בבדיקה לאחר ביקור',TASK='לבדיקה לאחר ביקור';
+        const cand=projects.filter(p=>!p._closed&&p.visitAppraiser==='חיצוני'&&(p.status===ST||p.status===AFTER));
+        if(!cand.length)return;
+        const rows=await api.get("'ביקורים'!A2:AH",MAAGAR_ID);
+        for(const p of cand){
+          const num=projCaseNum(p);if(!num)continue;
+          const r=(rows||[]).filter(x=>String(x[1]||'').trim()===num&&String(x[33]||'')==='שמאי חיצוני').pop();
+          if(!r)continue;
+          const vd=parseDate(r[5]),pd=parseDate(p.visitDate);
+          if(p.status===ST){
+            if(vd&&pd&&vd<pd)continue;                      // דוח ישן, לפני הביקור שתואם עכשיו
+            try{await sendToPostVisit(num,{keepMine:true});}catch(_){continue;}
+          }else if(!splitTasks(p.feigi).some(t=>t.text.trim()===TASK))continue;   // המשימה של פייגי כבר נסגרה
+          if(_currentUserName!=='פייגי')continue;
+          if(vd&&(Date.now()-vd.getTime())>14*86400000)continue;
+          const key='rrExtVisitAsk_'+num+'_'+String(r[5]||'');
+          try{if(localStorage.getItem(key))continue;localStorage.setItem(key,'1');}catch(_){}
+          const options=caseMailOptions(managed.find(c=>c.folder&&c.folder.trim()===String(p.name||'').trim()));
+          if(!options.length)continue;
+          const recipients=await askMail({title:'שמאי חיצוני ביקר בנכס. לשלוח ללקוח מייל "בוצע ביקור"?',caseName:p.name,lines:['תאריך הביקור: '+String(r[5]||'')],options});
+          if(recipients)await sendVisitMailAndReport({kind:'done',caseNum:num,caseName:p.name,recipients,date:String(r[5]||'')});
+        }
+      }catch(_){}
+    })();
+  },[token,projects]);// eslint-disable-line
   // מחיקת תיק — מוחקת שורה מ"ניהול תיקים" ומזיזה _row בשתי הרשימות (מרשם+עבודה יחד)
   const deleteCase=useCallback((rowNum)=>{const sh=arr=>arr.filter(x=>x._row!==rowNum).map(x=>x._row>rowNum?{...x,_row:x._row-1}:x);setManaged(sh);setProjects(sh);},[]);
   const handleUpdateFolderLinks=useCallback(async(basePath)=>{
