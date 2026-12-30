@@ -111,7 +111,39 @@ function parseDivision(o){
   if(started)levels.push(cur);
   return levels.length?levels:[{name:'',items:[]}];
 }
-// שחזור מצב הטופס משורת "ביקורים" קיימת (45 עמודות) — לקישור עריכה
+// ── גוש סמוך: אותו קוד שבאתר הראשי (index.html) ──
+const GUSH_WFS='https://www.govmap.gov.il/api/data/mapi/wfs';
+const GUSH_EDGE_M=50;
+function _geoRings(g){if(!g||!g.coordinates)return[];const polys=g.type==='MultiPolygon'?g.coordinates:[g.coordinates];const out=[];polys.forEach(p=>p.forEach(r=>out.push(r.map(c=>[c[0],c[1]]))));return out;}
+function _ptSeg(p,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;const t=L?Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L)):0;return Math.hypot(p[0]-a[0]-t*dx,p[1]-a[1]-t*dy);}
+function _ringsDist(A,B){let m=Infinity;for(const ra of A)for(const rb of B){for(const P of ra)for(let i=0;i<rb.length-1;i++){const d=_ptSeg(P,rb[i],rb[i+1]);if(d<m)m=d;}for(const P of rb)for(let i=0;i<ra.length-1;i++){const d=_ptSeg(P,ra[i],ra[i+1]);if(d<m)m=d;}}return m;}
+async function gushEdgeCheck(block,parcel){
+  const G=parseInt((String(block||'').match(/\d+/)||[])[0],10),P=parseInt((String(parcel||'').match(/\d+/)||[])[0],10);
+  if(!G||!P)return null;
+  const q=o=>fetch(GUSH_WFS+'?'+new URLSearchParams({service:'WFS',version:'2.0.0',request:'GetFeature',typeNames:'parcel_all',outputFormat:'application/json',...o})).then(r=>{if(!r.ok)throw new Error('GovMap '+r.status);return r.json();});
+  const me=await q({cql_filter:`gush_num=${G} AND parcel=${P}`});
+  const A=(me.features||[]).flatMap(f=>_geoRings(f.geometry));
+  if(!A.length)return null;
+  let x1=Infinity,y1=Infinity,x2=-Infinity,y2=-Infinity;
+  A.forEach(r=>r.forEach(([x,y])=>{if(x<x1)x1=x;if(x>x2)x2=x;if(y<y1)y1=y;if(y>y2)y2=y;}));
+  // הקואורדינטות ב-Web Mercator: מטר אמיתי = יחידה × cos(קו רוחב)
+  const lat=2*Math.atan(Math.exp(((y1+y2)/2)/6378137))-Math.PI/2,k=1/Math.cos(lat),D=GUSH_EDGE_M*k;
+  const near=await q({count:'400',cql_filter:`BBOX(shape,${x1-D},${y1-D},${x2+D},${y2+D}) AND gush_num<>${G}`});
+  const found={};
+  (near.features||[]).forEach(f=>{
+    const pr=f.properties||{};
+    // חלקה צרה וארוכה (דרך / רצועה) אינה סיבה לשלוף גוש נוסף
+    const cmp=pr.shape_length?4*Math.PI*pr.shape_area/(pr.shape_length*pr.shape_length):1;
+    if(cmp<0.5)return;
+    if(_ringsDist(A,_geoRings(f.geometry))/k<=GUSH_EDGE_M)found[pr.gush_num]=true;
+  });
+  return Object.keys(found).map(Number).sort((a,b)=>a-b);
+}
+// התרשמות השמאי המבקר מהגוש הסמוך (v216) — עמודה AT בגיליון "ביקורים": "גוש 2391: לא – צמודי קרקע; גוש 1965: כן"
+const GUSH_NEAR_COL=45,GUSH_NEAR_ANS=['כן','לא','לא ניתן לקבוע'];
+function gushNearEncode(o){return Object.keys(o||{}).filter(g=>o[g]&&(o[g].ans||String(o[g].note||'').trim())).map(g=>'גוש '+g+': '+(o[g].ans||'—')+(String(o[g].note||'').trim()?' – '+String(o[g].note).trim().replace(/;/g,','):'')).join('; ');}
+function gushNearDecode(str){const o={};String(str||'').split(';').forEach(x=>{const m=x.trim().match(/^גוש (\d+): ([^–]*?)(?: – ([\s\S]*))?$/);if(m)o[m[1]]={ans:m[2].trim()==='—'?'':m[2].trim(),note:(m[3]||'').trim()};});return o;}
+// שחזור מצב הטופס משורת "ביקורים" קיימת — לקישור עריכה
 function formFromRow(r){
   const sp=x=>String(x||'').split(', ').filter(Boolean);
   const _lv=parseDivision(r[14]||''),_fm=decodeLevelTexts(r[15]||''),_xm=decodeLevelTexts(r[44]||'');
@@ -121,7 +153,7 @@ function formFromRow(r){
     numRooms:r[17]||'',floorType:sp(r[18]),floorSize:sp(r[19]),kitchenCabinets:r[20]||'',sanitary:r[21]||'',ceramicWalls:r[22]||'',
     windows:r[23]||'',interiorDoors:r[24]||'',ac:sp(r[25]),physical:r[26]||'',maintenance:r[27]||'',locationMatch:r[28]||'',
     internalDivision:r[29]||'',internalDims:r[30]||'',buildingViolations:r[31]||'',violationsDetail:r[32]||'',
-    buildingType:r[34]||'',roofType:r[35]||'',buildingPhysical:r[36]||'',buildingConstruction:r[37]||'',exteriorCladding:r[38]||'',propertyType:r[39]||'',usage:r[40]||'',envDescription:r[41]||'',streetDescription:r[42]||'',locationDescription:r[43]||''};
+    buildingType:r[34]||'',roofType:r[35]||'',buildingPhysical:r[36]||'',buildingConstruction:r[37]||'',exteriorCladding:r[38]||'',propertyType:r[39]||'',usage:r[40]||'',envDescription:r[41]||'',streetDescription:r[42]||'',locationDescription:r[43]||'',gushNear:gushNearDecode(r[45])};
 }
 // fetch עם הגבלת זמן — כדי שבקשה תקועה לא תתקע את כל התהליך
 function fetchT(url,opts,ms){
@@ -370,6 +402,7 @@ const VISIT_FIELDS=[
   {k:'appraiserName',l:'שם השמאי המבקר',t:'text',req:true},
   {k:'appraiserRole',l:'מעמד השמאי המבקר',t:'enum',o:APPRAISER_ROLES,noOther:true,req:true},
   {k:'gushVerify',l:'צילום מסך ממפות ישראל (שכבות גוש/חלקה) — אומת שהנכס בחלקה הנכונה',t:'check'},
+  {k:'gushNear',t:'gushNear'},
   {k:'visitDate',l:'תאריך ביקור',t:'date'},
   {sec:'תיאור הבניין והסביבה'},
   {k:'buildingType',l:'סוג הבניין',t:'enum',o:['בנייה רוויה','צמוד קרקע','קרקע']},
@@ -497,6 +530,7 @@ function App(){
         const j=await r.json();
         if(j&&j.ok){
           setInfo({caseNum:j.caseNum||'',address:j.address||'',photos:!!j.photos});
+          if(j.block&&j.parcel)gushEdgeCheck(j.block,j.parcel).then(g=>setNearGs(g||[])).catch(()=>{});   // החלקה בקצה גוש → שאלה לשמאי
           if(j.existing&&j.existing.length){setF(formFromRow(j.existing));setIsEdit(true);} // קישור עריכה — מילוי הביקור הקיים
           const d=loadDraft(token); // טיוטה שנשמרה בטלפון — גוברת (זה המילוי האחרון של השמאי)
           if(d&&d.f&&typeof d.f==='object'){setF(s=>({...s,...d.f}));setDraftNote(true);}
@@ -511,6 +545,7 @@ function App(){
 
   const iS={width:'100%',padding:'9px 12px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:15,background:'#fffdf8',outline:'none',fontFamily:'inherit',boxSizing:'border-box'};
   const fieldLabel=t=><div style={{fontSize:13,color:'#6b5e50',marginBottom:6,fontWeight:600,lineHeight:1.4}}>{t}</div>;
+  const [nearGs,setNearGs]=useState([]);   // גושים סמוכים לחלקה (קצה גוש)
   const optBtn=(active,onClick,label,key)=>(
     <button key={key} type="button" onClick={onClick}
       style={{border:`1.5px solid ${active?GOLD:'#ddd0bb'}`,background:active?`${GOLD}20`:'#fff',color:active?GOLD3:'#5a4e44',borderRadius:9,padding:'8px 14px',cursor:'pointer',fontSize:14,fontWeight:active?600:400,fontFamily:'inherit',transition:'all 0.12s'}}>{label}</button>
@@ -521,6 +556,20 @@ function App(){
   const renderField=fl=>{
     if(fl.sec)return <div key={fl.sec} style={{fontSize:14,fontWeight:700,color:GOLD3,margin:'20px 0 10px',paddingBottom:6,borderBottom:'1px solid #ede3d0'}}>{fl.sec}</div>;
     if(fl.showIf&&!fl.showIf(f))return null;
+    if(fl.t==='gushNear'){
+      const cur=f.gushNear||{},list=[...new Set([...nearGs.map(String),...Object.keys(cur)])];
+      if(!list.length)return null;
+      const upd=(g,patch)=>setF(s=>({...s,gushNear:{...(s.gushNear||{}),[g]:{ans:'',note:'',...((s.gushNear||{})[g]||{}),...patch}}}));
+      return <div key="gushNear" style={{background:'#fff7ed',border:'1.5px solid #f59e0b',borderRadius:12,padding:'12px 14px',marginBottom:16}}>
+        {list.map((g,gi)=>{const a=cur[g]||{};return <div key={g} style={{marginTop:gi?14:0}}>
+          <div style={{fontSize:14.5,fontWeight:700,color:'#7c2d12',marginBottom:4}}>החלקה נמצאת בקצה הגוש, סמוך לגוש {g}.</div>
+          <div style={{fontSize:14,color:'#3a3228',lineHeight:1.55,marginBottom:9}}>עסקאות ההשוואה נלקחות מסביבת הנכס. מהתרשמותך בביקור, האם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה?</div>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:9}}>{GUSH_NEAR_ANS.map(o=>optBtn(a.ans===o,()=>upd(g,{ans:a.ans===o?'':o}),o,o))}</div>
+          <input value={a.note||''} onChange={e=>upd(g,{note:e.target.value})} placeholder="פירוט (לא חובה)" style={{...iS,fontSize:14}}/>
+          <div style={{fontSize:12.5,color:'#8a7d70',marginTop:5,fontStyle:'italic'}}>למשל: הגוש הסמוך כולו צמודי קרקע, או נמצא מעבר לכביש ראשי.</div>
+        </div>;})}
+      </div>;
+    }
     if(fl.t==='levelSpecs'&&(f.divisionLevels||[]).length<=1)return null; // מפרט גימור לפי מפלס — רק אם הוסיפו מפלסים
     const v=f[fl.k];
     let inp;
@@ -641,7 +690,7 @@ function App(){
     return [...row,'שמאי חיצוני',
       f.buildingType||'',f.roofType||'',f.buildingPhysical||'',f.buildingConstruction||'',f.exteriorCladding||'',
       f.propertyType||'',f.usage||'',f.envDescription||'',f.streetDescription||'',f.locationDescription||'',
-      finishVal];
+      finishVal,gushNearEncode(f.gushNear)];   // AT = גוש סמוך
   };
 
   // שמירת טיוטה אוטומטית בכל שינוי בטופס (רק אחרי הטעינה, וכל עוד לא נשלח)
