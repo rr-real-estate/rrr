@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v215'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v216'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3161,8 +3161,26 @@ function RequestsView({requests,onReload,isMobile}){
 // סיכומי הפגישה השבועית בנקודות, לפי פגישה (החדשה למעלה). כל נקודה היא פנייה במסך "פניות ושיפורים",
 // והעיגול שלידה הוא הסטטוס של אותה פנייה — מעדכנים במקום אחד. הוספת סיכום ושינוי סטטוס: מיכאל.
 const NEWS_DOT={'חדש':'#d97706','בטיפול':'#2563eb','בוצע':'#16a34a'},NEWS_LBL={'חדש':'לטיפול','בטיפול':'בטיפול','בוצע':'טופל'};
+// מה חדש במערכת (v216) — רשימת החידושים, מהחדש לישן. מתעדכנת בקוד עם כל גרסה. steps = הוראות שלב-שלב.
+const WHATS_NEW=[
+  {date:'30/12/2026',items:[
+    {t:'סטטוס חדש: "הסתיים ממתין לתשלום"',d:'לתיק שהעבודה עליו הסתיימה ומחכים רק לתשלום. התיקייה עוברת ל"פרויקטים שהושלמו", והתיק נשאר בלוח תחת "ממתין ללקוח" עם המשימות שלו. חשוב לשמור על הסדר:',
+      steps:['בסטטוס הטיפול (הגדול) בוחרים "הסתיים ממתין לתשלום".','רק אחר כך משנים את הסטטוס השחור ל"הסתיים", ומעבירים את התיקייה כרגיל.','כשהתשלום מתקבל: פותחים את התיק ולוחצים על הכפתור הירוק "התקבל תשלום – סגור תיק".'],
+      warn:'אם משנים קודם את הסטטוס השחור ל"הסתיים", התיק נסגר מיד: המשימות נסגרות והוא יורד מהלוח.'},
+    {t:'מטפל אופציונלי במשימה',d:'במקום "משימה משותפת". בוחרים מטפל אחד, ואפשר להוסיף מטפל אופציונלי. המשימה מופיעה אצל שניהם, ומי שמסמן "בוצע" סוגר אותה לשניהם. אם האופציונלי סגר, המטפל מקבל מייל. אפשר להוסיף מטפל אופציונלי גם למשימה קיימת, בכפתור "＋ מטפל אופציונלי".'},
+    {t:'בדיקות מקדמיות: משימות כמו בתיק רגיל',d:'בחלון הבדיקה יש עכשיו אותה תיבת משימות של תיק: "הגב", "בוצע", "הגב וסמן בוצע" ועריכה בלחיצה. משימה שסומנה "בוצע" עוברת ל"היסטוריית משימות" באותו חלון, ואפשר להחזיר אותה משם בחץ ↩.'},
+    {t:'בדיקות מקדמיות: מיילים ותזכורת',d:'בוטל המייל לכולם. עשרה ימים אחרי סיום בדיקה נשלחת תזכורת חד-פעמית למשרד וליוסי: לבדוק מול היועץ או הלקוח.'},
+    {t:'ביקור בנכס: גוש סמוך',d:'כשהחלקה נמצאת בקצה גוש, טופס הביקור שואל את השמאי אם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה. התשובה מוצגת בחלון התיק, ליד ההתראה הכתומה על קצה הגוש.'},
+    {t:'ביקור של שמאי חיצוני',d:'כשהשמאי החיצוני שולח את דוח הביקור, התיק עובר לבד ל"בבדיקה לאחר ביקור". פייגי נשאלת אם לשלוח ללקוח מייל "בוצע ביקור".'},
+    {t:'יומן המשרד בדף הבית',d:'אירועים מהיומן הכללי של המשרד מוצגים בלוח שבדף הבית, לצד יומני הביקורים. ביקורים שהופיעו פעמיים ביומן נוקו.'},
+    {t:'פניות ושיפורים: מיילים',d:'פנייה חדשה נשלחת במייל למיכאל. תשובה או "בוצע" נשלחים במייל למי שפתח את הפנייה. אפשר לפתוח פנייה בשם מישהו אחר.'},
+    {t:'כרטיסיית שכר טרחה',d:'עיצוב חדש: השדות אחד מתחת לשני, והיתרה בולטת.'},
+    {t:'הוסרו',d:'הכפתור הצף "משימה חדשה", "משימה כללית" בלשונית המשימות, והשורה האדומה בהערות.'},
+  ]},
+];
 function NewsView({requests,onReload,isMobile}){
   const canEdit=_currentUserName==='מיכאל';
+  const [meetOpen,setMeetOpen]=React.useState(false);   // סיכומי הפגישות — חלק פנימי, סגור כברירת מחדל
   const [open,setOpen]=React.useState(false);
   const [date,setDate]=React.useState('');
   const [txt,setTxt]=React.useState('');
@@ -3188,11 +3206,25 @@ function NewsView({requests,onReload,isMobile}){
     finally{setBusy('');}};
   const doneN=pts.filter(x=>x.status==='בוצע').length;
   return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
-    <PageHero isMobile={isMobile} flat title="מה חדש" subtitle={requests?(pts.length?`${doneN} מתוך ${pts.length} נקודות טופלו`:'סיכומי הפגישות השבועיות'):'טוען…'}
+    <PageHero isMobile={isMobile} flat title="מה חדש" subtitle="חידושים במערכת"
       actions={canEdit&&<button onClick={()=>{setDate(noteTodayStr());setErr('');setOpen(true);}}
         style={{background:GOLD_PALE,color:INK,border:`1px solid ${GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
         <Icon name="plus" size={15}/>סיכום פגישה</button>}/>
     {err&&!open&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
+    {WHATS_NEW.map(g=><div key={g.date} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'18px 22px',marginBottom:14}}>
+      <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK,marginBottom:12,paddingBottom:10,borderBottom:`1px solid ${LINE2}`}}>עדכון {g.date}</div>
+      {g.items.map((it,i)=><div key={i} style={{padding:'9px 0',borderTop:i?`1px solid ${LINE2}`:'none'}}>
+        <div style={{fontSize:15,fontWeight:700,color:INK,marginBottom:3}}>{it.t}</div>
+        <div style={{fontSize:14,color:'#3a3228',lineHeight:1.6}}>{it.d}</div>
+        {it.steps&&<ol style={{margin:'6px 0 0',paddingInlineStart:22,fontSize:14,color:'#3a3228',lineHeight:1.7}}>{it.steps.map((x,j)=><li key={j}>{x}</li>)}</ol>}
+        {it.warn&&<div style={{background:'#fff7ed',border:'1px solid #f59e0b',borderRadius:9,padding:'7px 11px',fontSize:13.5,color:'#7c2d12',fontWeight:600,marginTop:8,lineHeight:1.5}}>{it.warn}</div>}
+      </div>)}
+    </div>)}
+    <div onClick={()=>setMeetOpen(o=>!o)} style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer',userSelect:'none',fontSize:13.5,color:'#7a6a58',margin:'18px 0 12px'}}>
+      <span>{meetOpen?'▾':'◂'}</span><span style={{fontWeight:600}}>סיכומי פגישות שבועיות</span>
+      {requests&&pts.length>0&&<span style={{color:'#9a8e84'}}>{doneN} מתוך {pts.length} נקודות טופלו</span>}
+    </div>
+    {meetOpen&&<>
     {pts.length>0&&<div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:12.5,color:'#7a6a58',marginBottom:14}}>{Object.keys(NEWS_DOT).map(k=>
       <span key={k} style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{width:11,height:11,borderRadius:'50%',background:NEWS_DOT[k]}}/>{NEWS_LBL[k]}</span>)}</div>}
     {requests&&!pts.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>עדיין אין סיכומי פגישות</div>}
@@ -3213,6 +3245,7 @@ function NewsView({requests,onReload,isMobile}){
             :<span style={{fontSize:12,color:c.fg,fontWeight:600,flex:'none',marginTop:2}}>{NEWS_LBL[r.status]}</span>}
         </div>;})}
       </div>;})}
+    </>}
     {open&&ReactDOM.createPortal(
       <div style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
         <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
@@ -5264,7 +5297,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                 {docChk('buildingFile','תיק בניין','#8c6239',BUILDING_OPTS)}
                 {docChk('transactions','עסקאות','#6a4520',TRANSACTIONS_OPTS)}
                 {docChk('visitSheet','דף ביקור','#4b3400',VISIT_SHEET_OPTS)}
-                <GushEdgeNote block={matchedCase&&matchedCase.block} parcel={matchedCase&&matchedCase.parcel}/>
+                <GushEdgeNote block={matchedCase&&matchedCase.block} parcel={matchedCase&&matchedCase.parcel} caseNum={matchedCase&&matchedCase.caseNum}/>
               </div>
               <FLabel>⚠️ מסמכים חסרים</FLabel>
               <textarea value={form.missingDocs||''} rows={2} style={{...iS,resize:'vertical',lineHeight:1.5}}
@@ -7959,15 +7992,29 @@ async function gushEdgeCheck(block,parcel){
   });
   return Object.keys(found).map(Number).sort((a,b)=>a-b);
 }
-function GushEdgeNote({block,parcel,style}){
+// התרשמות השמאי המבקר מהגוש הסמוך (v216) — עמודה AT בגיליון "ביקורים": "גוש 2391: לא – צמודי קרקע; גוש 1965: כן"
+const GUSH_NEAR_COL=45,GUSH_NEAR_ANS=['כן','לא','לא ניתן לקבוע'];
+function gushNearEncode(o){return Object.keys(o||{}).filter(g=>o[g]&&(o[g].ans||String(o[g].note||'').trim())).map(g=>'גוש '+g+': '+(o[g].ans||'—')+(String(o[g].note||'').trim()?' – '+String(o[g].note).trim().replace(/;/g,','):'')).join('; ');}
+function gushNearDecode(str){const o={};String(str||'').split(';').forEach(x=>{const m=x.trim().match(/^גוש (\d+): ([^–]*?)(?: – ([\s\S]*))?$/);if(m)o[m[1]]={ans:m[2].trim()==='—'?'':m[2].trim(),note:(m[3]||'').trim()};});return o;}
+function GushEdgeNote({block,parcel,caseNum,style}){
   const [gs,setGs]=React.useState(null);
+  const [ans,setAns]=React.useState('');
   React.useEffect(()=>{let live=true;setGs(null);
     gushEdgeCheck(block,parcel).then(r=>{if(live)setGs(r);}).catch(e=>{console.warn('קצה גוש:',e.message||e);});
     return()=>{live=false;};},[block,parcel]);
+  // תשובת השמאי מהביקור האחרון בתיק (אם נרשמה)
+  React.useEffect(()=>{let live=true;setAns('');
+    const num=String(caseNum||'').trim();
+    if(!num||!gs||!gs.length)return;
+    Promise.all([api.get("'ביקורים'!B2:B",MAAGAR_ID),api.get("'ביקורים'!AT2:AT",MAAGAR_ID)]).then(([b,at])=>{
+      let v='';(b||[]).forEach((r,i)=>{const a=String(((at||[])[i]||[])[0]||'').trim();if(String((r||[])[0]||'').trim()===num&&a)v=a;});
+      if(live)setAns(v);}).catch(()=>{});
+    return()=>{live=false;};},[caseNum,gs&&gs.join(',')]);
   if(!gs||!gs.length)return null;
   const names=gs.length>1?gs.slice(0,-1).join(', ')+' ו-'+gs[gs.length-1]:String(gs[0]);
   return <div style={{background:'#fff7ed',border:'1.5px solid #f59e0b',borderRadius:10,padding:'9px 12px',fontSize:13,color:'#7c2d12',fontWeight:600,lineHeight:1.5,alignSelf:'end',...style}}>
-    ⚠️ החלקה בקצה הגוש — לשלוף עסקאות גם {gs.length>1?'מגושים':'מגוש'} {names}</div>;
+    ⚠️ החלקה בקצה הגוש — לשלוף עסקאות גם {gs.length>1?'מגושים':'מגוש'} {names}
+    {ans&&<div style={{fontWeight:500,marginTop:4}}>התרשמות השמאי בביקור: {ans}</div>}</div>;
 }
 // היסטוריית משימות לבדיקה מקדמית (v213) — אותה תצוגה ואותן פעולות כמו בחלון התיק: ↩ מחזיר לפעילות, פח מוחק מההיסטוריה
 function historyRestore(p,line){
@@ -8704,6 +8751,7 @@ const VISIT_FIELDS=[
   {k:'appraiser',l:'שמאי מבקר',t:'enum',o:['יוסף רובינשטיין','מיכאל רוזנטל','אחר'],noOther:true},
   {k:'appraiserName',l:'שם שמאי',t:'text',showIf:f=>f.appraiser==='אחר'},
   {k:'gushVerify',l:'בוצע צילום מסך ממפות ישראל (שכבות גוש/חלקה) ואומת שהנכס בחלקה הנכונה',t:'check'},
+  {k:'gushNear',t:'gushNear'},
   {k:'visitDate',l:'תאריך ביקור',t:'date'},
   {sec:'תיאור הבניין והסביבה'},
   {k:'buildingType',l:'סוג הבניין',t:'enum',o:['בנייה רוויה','צמוד קרקע','קרקע']},
@@ -8991,6 +9039,12 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   const [camMsg,setCamMsg]=React.useState('');
   useVisitUp();   // מנוע העלאת קבצי הביקור (vu) — רינדור מחדש בכל שינוי
   const matchedCase=casesSrc.find(c=>String(c.caseNum||'').trim()===String(f.caseNum||'').trim());
+  // גוש סמוך (v216): כשהחלקה בקצה גוש, השמאי המבקר נשאל אם הגוש הסמוך שייך לאותה סביבה
+  const [nearGs,setNearGs]=React.useState([]);
+  React.useEffect(()=>{let live=true;setNearGs([]);
+    if(matchedCase&&matchedCase.block&&matchedCase.parcel&&navigator.onLine)
+      gushEdgeCheck(matchedCase.block,matchedCase.parcel).then(r=>{if(live)setNearGs(r||[]);}).catch(()=>{});
+    return()=>{live=false;};},[matchedCase&&matchedCase.block,matchedCase&&matchedCase.parcel]);
   const driveFolderId=(()=>{const m=String(matchedCase?.driveFolderLink||'').match(/[-\w]{25,}/);return m?m[0]:'';})();
   const visitFiles=vu.items.filter(x=>x.folderId===driveFolderId);   // הקבצים של התיק שנבחר
   // ── העלאת תמונות/סרטונים בסוף הביקור (ישירות ל-Drive) ──
@@ -9042,7 +9096,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
   };
 
   const loadHist=React.useCallback(async()=>{
-    try{const rows=await api.get("'ביקורים'!A2:AS",MAAGAR_ID);
+    try{const rows=await api.get("'ביקורים'!A2:AT",MAAGAR_ID);
       const arr=(rows||[]).map((r,i)=>({rowNum:i+2,row:r,ts:r[0]||'',caseNum:r[1]||'',appraiser:r[3]||r[2]||'',date:r[5]||'',web:['אתר','שמאי חיצוני'].includes(r[33]||''),ext:(r[33]||'')==='שמאי חיצוני'})).filter(x=>x.web);
       // החדש ביותר ראשון — לפי חותמת הזמן (שורה שנמחקה מתמלאת מחדש בביקור הבא, ולכן סדר השורות אינו סדר הזמן)
       const tsNum=s=>{const m=String(s||'').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);return m?new Date(+m[3],+m[2]-1,+m[1],+(m[4]||0),+(m[5]||0),+(m[6]||0)).getTime():0;};
@@ -9110,7 +9164,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       numRooms:r[17]||'',floorType:sp(r[18]),floorSize:sp(r[19]),kitchenCabinets:r[20]||'',sanitary:r[21]||'',ceramicWalls:r[22]||'',
       windows:r[23]||'',interiorDoors:r[24]||'',ac:sp(r[25]),physical:r[26]||'',maintenance:r[27]||'',locationMatch:r[28]||'',
       internalDivision:r[29]||'',internalDims:r[30]||'',buildingViolations:r[31]||'',violationsDetail:r[32]||'',
-      buildingType:r[34]||'',roofType:r[35]||'',buildingPhysical:r[36]||'',buildingConstruction:r[37]||'',exteriorCladding:r[38]||'',propertyType:r[39]||'',usage:r[40]||'',envDescription:r[41]||'',streetDescription:r[42]||'',locationDescription:r[43]||''});
+      buildingType:r[34]||'',roofType:r[35]||'',buildingPhysical:r[36]||'',buildingConstruction:r[37]||'',exteriorCladding:r[38]||'',propertyType:r[39]||'',usage:r[40]||'',envDescription:r[41]||'',streetDescription:r[42]||'',locationDescription:r[43]||'',gushNear:gushNearDecode(r[GUSH_NEAR_COL])});
     setEditRow(h.rowNum);setEditOldDate(r[5]||'');setErr('');setMsg('');
     window.scrollTo({top:0,behavior:'smooth'});
   };
@@ -9127,7 +9181,7 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       if(String(cur[0]||'').trim()!==String(h.ts||'').trim()||String(cur[1]||'').trim()!==String(h.caseNum||'').trim()){
         await loadHist();throw new Error('השורה בגיליון השתנתה מאז שהרשימה נטענה — הרשימה רועננה, נסו שוב');
       }
-      await api.put(`'ביקורים'!A${h.rowNum}`,[Array(45).fill('')],MAAGAR_ID);
+      await api.put(`'ביקורים'!A${h.rowNum}`,[Array(46).fill('')],MAAGAR_ID);
       if(editRow===h.rowNum)cancelEdit();
       setHist(hs=>hs.filter(x=>x.rowNum!==h.rowNum));
       setMsg('הביקור נמחק ✓');setTimeout(()=>setMsg(''),3500);
@@ -9157,6 +9211,20 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
     if(fl.sec)return null;
     if(fl.showIf&&!fl.showIf(f))return null;
     if(fl.t==='levelSpecs'&&(f.divisionLevels||[]).length<=1)return null; // מפרט גימור לפי מפלס — רק אם הוסיפו מפלסים
+    if(fl.t==='gushNear'){
+      const cur=f.gushNear||{},list=[...new Set([...nearGs.map(String),...Object.keys(cur)])];   // גם גוש שכבר נענה בעבר (עריכה / אין רשת)
+      if(!list.length)return null;
+      const upd=(g,patch)=>setF(s=>({...s,gushNear:{...(s.gushNear||{}),[g]:{ans:'',note:'',...((s.gushNear||{})[g]||{}),...patch}}}));
+      return <div key="gushNear" style={{background:'#fff7ed',border:'1.5px solid #f59e0b',borderRadius:12,padding:'12px 14px',marginBottom:16}}>
+        {list.map((g,gi)=>{const a=cur[g]||{};return <div key={g} style={{marginTop:gi?14:0}}>
+          <div style={{fontSize:14.5,fontWeight:700,color:'#7c2d12',marginBottom:4}}>החלקה נמצאת בקצה הגוש, סמוך לגוש {g}.</div>
+          <div style={{fontSize:14,color:'#3a3228',lineHeight:1.55,marginBottom:9}}>עסקאות ההשוואה נלקחות מסביבת הנכס. מהתרשמותך בביקור, האם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה?</div>
+          <div style={{display:'flex',gap:7,flexWrap:'wrap',marginBottom:9}}>{GUSH_NEAR_ANS.map(o=>optBtn(a.ans===o,()=>upd(g,{ans:a.ans===o?'':o}),o,o))}</div>
+          <input value={a.note||''} onChange={e=>upd(g,{note:e.target.value})} placeholder="פירוט (לא חובה)" style={{...iS,fontSize:14}}/>
+          <div style={{fontSize:12.5,color:'#8a7d70',marginTop:5,fontStyle:'italic'}}>למשל: הגוש הסמוך כולו צמודי קרקע, או נמצא מעבר לכביש ראשי.</div>
+        </div>;})}
+      </div>;
+    }
     const v=f[fl.k];
     let inp;
     if(fl.t==='case') inp=<div><AutocompleteInput value={v||''} onChange={x=>set(fl.k,caseByLabel[x]||x)} options={caseLabels} style={iS} placeholder="הקלד מספר תיק או חלק מהשם (עיר / רחוב / לקוח)..."/>{matchedCase&&matchedCase.folder&&<div style={{fontSize:12.5,color:GOLD3,marginTop:6,fontWeight:600,background:'#fef9e8',border:`1px solid ${GOLD}55`,borderRadius:8,padding:'6px 10px'}}>{matchedCase.folder}</div>}
@@ -9287,9 +9355,10 @@ function VisitFormView({managed,user,isMobile,offline,onPostVisit}){
       const fullRow=[...row,srcTag, // עמודה AH = מקור; AI..AR = שדות תיאור הבניין והסביבה
         f.buildingType||'',f.roofType||'',f.buildingPhysical||'',f.buildingConstruction||'',f.exteriorCladding||'',
         f.propertyType||'',f.usage||'',f.envDescription||'',f.streetDescription||'',f.locationDescription||'',
-        finishVal]; // AS = מפרט גימור לפי מפלס
+        finishVal, // AS = מפרט גימור לפי מפלס
+        gushNearEncode(f.gushNear)]; // AT = התרשמות השמאי מהגוש הסמוך
       {
-        const pairs=[['מספר תיק',f.caseNum||''],['שמאי מבקר',f.appraiser||''],['שם שמאי',f.appraiser==='אחר'?(f.appraiserName||''):''],['אימות גוש/חלקה',f.gushVerify?'בוצע':''],['תאריך ביקור',f.visitDate||''],['מעלית',f.elevator||''],['קומה',f.floor||''],['מספר קומות',f.numFloors||''],['מספר דירה',f.aptNum||''],['מציג הנכס',f.presenter||''],['ת.ז. מציג הנכס',f.presenterId||''],['שייכות מציג הנכס',f.presenterRelation||''],['מתגוררים בנכס',residentsOut],['חלוקה - בחירה',oVal],['פירוט חלוקה חופשי',pVal],['מספר חדרים',f.numRooms||''],['סוג ריצוף',jm('floorType')],['גודל ריצוף',jm('floorSize')],['ארונות מטבח',f.kitchenCabinets||''],['כלים סניטריים',f.sanitary||''],['אריחי קרמיקה בקירות חדרי רחצה',f.ceramicWalls||''],['חלונות',f.windows||''],['דלתות פנים',f.interiorDoors||''],['מיזוג',jm('ac')],['מצב פיזי',f.physical||''],['מצב תחזוקתי',f.maintenance||''],['מיקום דירה תואם ל',f.locationMatch||''],['חלוקה פנימית של הדירה',f.internalDivision||''],['מידות פנימיות',f.internalDims||''],['חריגות בניה',f.buildingViolations||''],['פירוט חריגות',f.buildingViolations==='יש'?(f.violationsDetail||''):''],['סוג הבניין',f.buildingType||''],['סוג גג',f.roofType||''],['מצב פיזי בניין',f.buildingPhysical||''],['הבניין בנוי',f.buildingConstruction||''],['חיפוי חיצוני',f.exteriorCladding||''],['סוג נכס',f.propertyType||''],['שימוש',f.usage||''],['תיאור סביבה',f.envDescription||''],['תיאור רחוב',f.streetDescription||''],['תיאור מיקום',f.locationDescription||''],['מפרט גימור לפי מפלס',finishVal]].filter(pr=>String(pr[1]).trim()!=='');
+        const pairs=[['מספר תיק',f.caseNum||''],['שמאי מבקר',f.appraiser||''],['שם שמאי',f.appraiser==='אחר'?(f.appraiserName||''):''],['אימות גוש/חלקה',f.gushVerify?'בוצע':''],...(gushNearEncode(f.gushNear)?[['גוש סמוך',gushNearEncode(f.gushNear)]]:[]),['תאריך ביקור',f.visitDate||''],['מעלית',f.elevator||''],['קומה',f.floor||''],['מספר קומות',f.numFloors||''],['מספר דירה',f.aptNum||''],['מציג הנכס',f.presenter||''],['ת.ז. מציג הנכס',f.presenterId||''],['שייכות מציג הנכס',f.presenterRelation||''],['מתגוררים בנכס',residentsOut],['חלוקה - בחירה',oVal],['פירוט חלוקה חופשי',pVal],['מספר חדרים',f.numRooms||''],['סוג ריצוף',jm('floorType')],['גודל ריצוף',jm('floorSize')],['ארונות מטבח',f.kitchenCabinets||''],['כלים סניטריים',f.sanitary||''],['אריחי קרמיקה בקירות חדרי רחצה',f.ceramicWalls||''],['חלונות',f.windows||''],['דלתות פנים',f.interiorDoors||''],['מיזוג',jm('ac')],['מצב פיזי',f.physical||''],['מצב תחזוקתי',f.maintenance||''],['מיקום דירה תואם ל',f.locationMatch||''],['חלוקה פנימית של הדירה',f.internalDivision||''],['מידות פנימיות',f.internalDims||''],['חריגות בניה',f.buildingViolations||''],['פירוט חריגות',f.buildingViolations==='יש'?(f.violationsDetail||''):''],['סוג הבניין',f.buildingType||''],['סוג גג',f.roofType||''],['מצב פיזי בניין',f.buildingPhysical||''],['הבניין בנוי',f.buildingConstruction||''],['חיפוי חיצוני',f.exteriorCladding||''],['סוג נכס',f.propertyType||''],['שימוש',f.usage||''],['תיאור סביבה',f.envDescription||''],['תיאור רחוב',f.streetDescription||''],['תיאור מיקום',f.locationDescription||''],['מפרט גימור לפי מפלס',finishVal]].filter(pr=>String(pr[1]).trim()!=='');
         const item={fullRow,pairs,tikNum:f.caseNum||'',dateStr:f.visitDate||'',editRow:editRow||null,oldDateStr:editRow?editOldDate:'',queuedAt:Date.now()};
         let queued=false;
         if(!navigator.onLine){
