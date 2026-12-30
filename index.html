@@ -81,7 +81,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v218'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v219'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -1604,6 +1604,13 @@ const ICON_PATHS={
   grid:'M4.5 4.5h6v6h-6ZM13.5 4.5h6v6h-6ZM4.5 13.5h6v6h-6ZM13.5 13.5h6v6h-6Z',
   list:'M8.5 6.5h11M8.5 12h11M8.5 17.5h11M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01',
   chevronDown:'M6.5 9.5l5.5 5.5 5.5-5.5',
+  chevronLeft:'M14.5 6.5 9 12l5.5 5.5',
+  sparkles:'M10 4.5l1.6 4.3 4.4 1.7-4.4 1.6L10 16.5l-1.6-4.4L4 10.5l4.4-1.7L10 4.5ZM18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2.2ZM18.5 3.5v3M17 5h3',
+  mapPin:'M12 21s-6.5-5.6-6.5-10.5a6.5 6.5 0 0 1 13 0C18.5 15.4 12 21 12 21ZM12 13a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z',
+  userPlus:'M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3.5 20.5a6.5 6.5 0 0 1 11.2-4.5M18 14.5v6M15 17.5h6',
+  checklist:'M7 3.5h10a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5ZM9 8h6M9 12h6M9 16.3l1.3 1.2 2.4-2.5',
+  card:'M4.5 5.5h15a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17V7a1.5 1.5 0 0 1 1.5-1.5ZM3 10h18M7 14.5h3',
+  eraser:'M5 12h14M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z',
   chevronUp:'M6.5 14.5l5.5-5.5 5.5 5.5',
   alert:'M12 4 3 19.5h18L12 4ZM12 10v4.5M12 17.5h.01',
   coins:'M12 8.2c3.9 0 7-1.1 7-2.5S15.9 3.2 12 3.2 5 4.3 5 5.7s3.1 2.5 7 2.5ZM5 5.7v12.6c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5V5.7M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5',
@@ -3171,21 +3178,23 @@ const NEWS_DOT={'חדש':'#d97706','בטיפול':'#2563eb','בוצע':'#16a34a'
 // מה חדש במערכת (v216) — רשימת החידושים, מהחדש לישן. מתעדכנת בקוד עם כל גרסה. steps = הוראות שלב-שלב.
 const WHATS_NEW=[
   {date:'30/12/2026',items:[
-    {t:'סטטוס חדש: "הסתיים ממתין לתשלום"',d:'לתיק שהעבודה עליו הסתיימה ומחכים רק לתשלום. התיקייה עוברת ל"פרויקטים שהושלמו", והתיק נשאר בלוח תחת "ממתין ללקוח" עם המשימות שלו. חשוב לשמור על הסדר:',
+    {req:['p1798627185537p45'],ic:'coins',t:'סטטוס חדש: "הסתיים ממתין לתשלום"',d:'לתיק שהעבודה עליו הסתיימה ומחכים רק לתשלום. התיקייה עוברת ל"פרויקטים שהושלמו", והתיק נשאר בלוח תחת "ממתין ללקוח" עם המשימות שלו. חשוב לשמור על הסדר:',
       steps:['בסטטוס הטיפול (הגדול) בוחרים "הסתיים ממתין לתשלום".','רק אחר כך משנים את הסטטוס השחור ל"הסתיים", ומעבירים את התיקייה כרגיל.','כשהתשלום מתקבל: פותחים את התיק ולוחצים על הכפתור הירוק "התקבל תשלום – סגור תיק".'],
       warn:'אם משנים קודם את הסטטוס השחור ל"הסתיים", התיק נסגר מיד: המשימות נסגרות והוא יורד מהלוח.'},
-    {t:'מטפל אופציונלי במשימה',d:'במקום "משימה משותפת". בוחרים מטפל אחד, ואפשר להוסיף מטפל אופציונלי. המשימה מופיעה אצל שניהם, ומי שמסמן "בוצע" סוגר אותה לשניהם. אם האופציונלי סגר, המטפל מקבל מייל. אפשר להוסיף מטפל אופציונלי גם למשימה קיימת, בכפתור "＋ מטפל אופציונלי".'},
-    {t:'בדיקות מקדמיות: משימות כמו בתיק רגיל',d:'בחלון הבדיקה יש עכשיו אותה תיבת משימות של תיק: "הגב", "בוצע", "הגב וסמן בוצע" ועריכה בלחיצה. משימה שסומנה "בוצע" עוברת ל"היסטוריית משימות" באותו חלון, ואפשר להחזיר אותה משם בחץ ↩.'},
-    {t:'בדיקות מקדמיות: מיילים ותזכורת',d:'בוטל המייל לכולם. עשרה ימים אחרי סיום בדיקה נשלחת תזכורת חד-פעמית למשרד וליוסי: לבדוק מול היועץ או הלקוח.'},
-    {t:'ביקור בנכס: גוש סמוך',d:'כשהחלקה נמצאת בקצה גוש, טופס הביקור (גם של שמאי חיצוני) שואל את השמאי אם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה. התשובה מוצגת בחלון התיק, ליד ההתראה הכתומה על קצה הגוש.'},
-    {t:'ביקור של שמאי חיצוני',d:'כשהשמאי החיצוני שולח את דוח הביקור, התיק עובר לבד ל"בבדיקה לאחר ביקור". פייגי נשאלת אם לשלוח ללקוח מייל "בוצע ביקור".'},
-    {t:'יומן המשרד בדף הבית',d:'אירועים מהיומן הכללי של המשרד מוצגים בלוח שבדף הבית, לצד יומני הביקורים. ביקורים שהופיעו פעמיים ביומן נוקו.'},
-    {t:'פניות ושיפורים: מיילים',d:'פנייה חדשה נשלחת במייל למיכאל. תשובה או "בוצע" נשלחים במייל למי שפתח את הפנייה. אפשר לפתוח פנייה בשם מישהו אחר.'},
-    {t:'כרטיסיית שכר טרחה',d:'עיצוב חדש: השדות אחד מתחת לשני, והיתרה בולטת.'},
-    {t:'הוסרו',d:'הכפתור הצף "משימה חדשה", "משימה כללית" בלשונית המשימות, והשורה האדומה בהערות.'},
+    {req:['p1798627185531990'],ic:'userPlus',t:'מטפל אופציונלי במשימה',d:'במקום "משימה משותפת". בוחרים מטפל אחד, ואפשר להוסיף מטפל אופציונלי. המשימה מופיעה אצל שניהם, ומי שמסמן "בוצע" סוגר אותה לשניהם. אם האופציונלי סגר, המטפל מקבל מייל. אפשר להוסיף מטפל אופציונלי גם למשימה קיימת, בכפתור "＋ מטפל אופציונלי".'},
+    {req:['p1798627185532opm'],ic:'checklist',t:'בדיקות מקדמיות: משימות כמו בתיק רגיל',d:'בחלון הבדיקה יש עכשיו אותה תיבת משימות של תיק: "הגב", "בוצע", "הגב וסמן בוצע" ועריכה בלחיצה. משימה שסומנה "בוצע" עוברת ל"היסטוריית משימות" באותו חלון, ואפשר להחזיר אותה משם בחץ ↩.'},
+    {req:['p179862718553065d','p17986271855338qh'],ic:'bell',t:'בדיקות מקדמיות: מיילים ותזכורת',d:'בוטל המייל לכולם. עשרה ימים אחרי סיום בדיקה נשלחת תזכורת חד-פעמית למשרד וליוסי: לבדוק מול היועץ או הלקוח.'},
+    {req:['p17986271855353x8'],ic:'mapPin',t:'ביקור בנכס: גוש סמוך',d:'כשהחלקה נמצאת בקצה גוש, טופס הביקור (גם של שמאי חיצוני) שואל את השמאי אם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה. התשובה מוצגת בחלון התיק, ליד ההתראה הכתומה על קצה הגוש.'},
+    {req:['p1798627185523apw'],ic:'handshake',t:'ביקור של שמאי חיצוני',d:'כשהשמאי החיצוני שולח את דוח הביקור, התיק עובר לבד ל"בבדיקה לאחר ביקור". פייגי נשאלת אם לשלוח ללקוח מייל "בוצע ביקור".'},
+    {req:['p17986271855260h6'],ic:'calendar',t:'יומן המשרד בדף הבית',d:'אירועים מהיומן הכללי של המשרד מוצגים בלוח שבדף הבית, לצד יומני הביקורים. ביקורים שהופיעו פעמיים ביומן נוקו.'},
+    {req:['p1798627185522e8j'],ic:'mail',t:'פניות ושיפורים: מיילים',d:'פנייה חדשה נשלחת במייל למיכאל. תשובה או "בוצע" נשלחים במייל למי שפתח את הפנייה. אפשר לפתוח פנייה בשם מישהו אחר.'},
+    {req:['p17986271855248r8'],ic:'card',t:'כרטיסיית שכר טרחה',d:'עיצוב חדש: השדות אחד מתחת לשני, והיתרה בולטת.'},
+    {req:['p1798627185534eup','p1798627185536lnz'],ic:'eraser',t:'הוסרו',d:'הכפתור הצף "משימה חדשה", "משימה כללית" בלשונית המשימות, והשורה האדומה בהערות.'},
   ]},
 ];
 // נקודה ליד "מה חדש" בתפריט: מופיעה כשיש עדכון שלא נראה במכשיר הזה, מהבהבת שלוש פעמים ונשארת; נעלמת בכניסה למסך
+// נקודת פגישה (מזהה בגיליון "פניות לאתר") → מפתח החידוש שסגר אותה ('קבוצה|מספר')
+const WHATS_NEW_BY_REQ={};WHATS_NEW.forEach((g,gi)=>g.items.forEach((it,i)=>(it.req||[]).forEach(id=>{WHATS_NEW_BY_REQ[id]=gi+'|'+i;})));
 const WHATS_NEW_ID=WHATS_NEW[0].date+'#'+WHATS_NEW[0].items.length;
 function NewsDot({view}){
   const [seen,setSeen]=React.useState(()=>{try{return localStorage.getItem('rrNewsSeen')===WHATS_NEW_ID;}catch(_){return true;}});
@@ -3237,17 +3246,17 @@ function NewsView({requests,onReload,isMobile}){
         style={{background:GOLD_PALE,color:INK,border:`1px solid ${GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
         <Icon name="plus" size={15}/>סיכום פגישה</button>}/>
     {err&&!open&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
-    <div style={{display:'grid',gridTemplateColumns:isMobile?'minmax(0,1fr)':'minmax(0,1.2fr) minmax(0,1fr)',gap:14,alignItems:'start'}}>
+    <div style={{display:'grid',gridTemplateColumns:isMobile?'minmax(0,1fr)':'minmax(0,1.2fr) minmax(0,1fr)',gap:16,alignItems:'start',maxWidth:1040}}>
       <div>
         {WHATS_NEW.map((g,gi)=><div key={g.date} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:14}}>
-          <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK,marginBottom:6}}>חדש במערכת · {g.date}</div>
-          {g.items.map((it,i)=>{const k=gi+'|'+i,on=openIt===k;return <div key={i} style={{borderTop:`1px solid ${LINE2}`}}>
-            <button type="button" onClick={()=>setOpenIt(on?null:k)} aria-expanded={on} style={{display:'flex',alignItems:'center',gap:10,width:'100%',padding:'10px 0',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',textAlign:'right'}}>
-              <span style={{width:8,height:8,borderRadius:'50%',background:GOLD,flex:'none'}}/>
-              <span style={{flex:1,fontSize:14.5,fontWeight:600,color:INK}}>{it.t}</span>
-              <span style={{fontSize:12,color:'#9a8e84'}}>{on?'▾':'◂'}</span>
+          <div style={{display:'flex',alignItems:'center',gap:9,fontFamily:SERIF,fontSize:18,fontWeight:500,color:INK,marginBottom:8}}><Icon name="sparkles" size={22} color={GOLD}/>חדש במערכת<span style={{fontFamily:'inherit',fontSize:13,color:'#8a7d70'}}>{g.date}</span></div>
+          {g.items.map((it,i)=>{const k=gi+'|'+i,on=openIt===k;return <div key={i} id={'wn-'+k} style={{borderTop:`1px solid ${LINE2}`}}>
+            <button type="button" onClick={()=>setOpenIt(on?null:k)} aria-expanded={on} style={{display:'flex',alignItems:'center',gap:12,width:'100%',padding:'12px 0',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',textAlign:'right'}}>
+              <Icon name={it.ic||'sparkles'} size={21} color={on?GOLD:'#7a6a58'}/>
+              <span style={{flex:1,fontSize:15,fontWeight:600,color:INK}}>{it.t}</span>
+              <Icon name={on?'chevronDown':'chevronLeft'} size={17} color="#9a8e84"/>
             </button>
-            {on&&<div style={{padding:'0 18px 12px 0'}}>
+            {on&&<div style={{padding:'0 33px 14px 0'}}>
               <div style={{fontSize:14,color:'#3a3228',lineHeight:1.6}}>{it.d}</div>
               {it.steps&&<ol style={{margin:'6px 0 0',paddingInlineStart:22,fontSize:14,color:'#3a3228',lineHeight:1.7}}>{it.steps.map((x,j)=><li key={j}>{x}</li>)}</ol>}
               {it.warn&&<div style={{background:'#fff7ed',border:'1px solid #f59e0b',borderRadius:9,padding:'7px 11px',fontSize:13.5,color:'#7c2d12',fontWeight:600,marginTop:8,lineHeight:1.5}}>{it.warn}</div>}
@@ -3260,7 +3269,7 @@ function NewsView({requests,onReload,isMobile}){
         {meets.map(m=>{const list=pts.filter(x=>x.meet===m),dn=list.filter(x=>x.status==='בוצע').length;
           return <div key={m} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:14}}>
             <div style={{display:'flex',alignItems:'baseline',gap:10,flexWrap:'wrap',marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${LINE2}`}}>
-              <span style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>פגישה שבועית · {m}</span>
+              <span style={{display:'inline-flex',alignItems:'center',gap:9,fontFamily:SERIF,fontSize:18,fontWeight:500,color:INK}}><Icon name="users" size={21} color={GOLD}/>פגישה {m}</span>
               <span style={{fontSize:12.5,color:'#8a7d70'}}>{dn} מתוך {list.length} טופלו</span>
             </div>
             {list.map(r=>{const c=REQ_ST[r.status];return <div key={r.id} style={{display:'flex',alignItems:'flex-start',gap:9,padding:'6px 0',opacity:busy===r.id?0.5:1}}>
@@ -3268,6 +3277,7 @@ function NewsView({requests,onReload,isMobile}){
               <div style={{flex:1,minWidth:0}}>
                 <div style={{fontSize:14,color:r.status==='בוצע'?'#7a6a58':INK,lineHeight:1.5,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>
                 {r.answer&&<div style={{fontSize:12.5,color:'#6b5e50',lineHeight:1.5,marginTop:2,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.answer}</div>}
+                {WHATS_NEW_BY_REQ[r.id]&&<button type="button" onClick={()=>{const k=WHATS_NEW_BY_REQ[r.id];setOpenIt(k);setTimeout(()=>{const el=document.getElementById('wn-'+k);if(el)el.scrollIntoView({behavior:'smooth',block:'center'});},60);}} style={{background:'none',border:'none',padding:0,marginTop:2,cursor:'pointer',fontFamily:'inherit',fontSize:12.5,color:'#8a6a12',fontWeight:600,textDecoration:'underline'}}>לחידוש במערכת</button>}
               </div>
               {canEdit&&<select value={r.status} disabled={!!busy} aria-label="סטטוס הנקודה" onChange={e=>setStatus(r,e.target.value)} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'3px 8px',fontSize:11.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',flex:'none'}}>{Object.keys(REQ_ST).map(k=><option key={k} value={k}>{NEWS_LBL[k]}</option>)}</select>}
               {canEdit&&<button type="button" disabled={!!busy} onClick={()=>removePt(r)} title="הסר מסיכום הפגישה" aria-label="הסר מסיכום הפגישה" style={{background:'none',border:'none',cursor:'pointer',color:'#c0392b',padding:'2px 2px',flex:'none',lineHeight:1}}><Icon name="trash" size={15}/></button>}
