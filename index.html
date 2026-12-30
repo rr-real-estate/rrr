@@ -81,7 +81,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v217'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v218'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3014,6 +3014,12 @@ async function reqUpdate(id,fn){
   await api.put(`'${REQ_TAB}'!E${cur._row}:H${cur._row}`,[[n.status,reqCell(n.answer),reqCell(n.files),"'"+reqNow()]]);
 }
 // עריכת נוסח הפנייה (v191): עמודה D בלבד + "עודכן"; השורה מאותרת מחדש לפי המזהה
+// הסרת נקודה מסיכום פגישה (v218): מרוקנת את עמודה I. השורה לא נמחקת — הנקודה נשארת כפנייה ב"פניות ושיפורים".
+async function reqUnmeet(id){
+  const cur=(await reqLoad()).find(x=>x.id===id);
+  if(!cur)throw new Error('הנקודה לא נמצאה בגיליון');
+  await api.put(`'${REQ_TAB}'!I${cur._row}`,[['']]);
+}
 async function reqEditText(id,text){
   const cur=(await reqLoad()).find(x=>x.id===id);
   if(!cur)throw new Error('הפנייה לא נמצאה בגיליון');
@@ -3189,7 +3195,8 @@ function NewsDot({view}){
 }
 function NewsView({requests,onReload,isMobile}){
   const canEdit=_currentUserName==='מיכאל';
-  const [meetOpen,setMeetOpen]=React.useState(false);   // סיכומי הפגישות — חלק פנימי, סגור כברירת מחדל
+  const [openIt,setOpenIt]=React.useState('0|0');   // החידוש הפתוח (קבוצה|מספר); הראשון פתוח בכניסה
+  const [addTo,setAddTo]=React.useState(null),[addTxt,setAddTxt]=React.useState('');   // הוספת נקודה לפגישה קיימת
   const [open,setOpen]=React.useState(false);
   const [date,setDate]=React.useState('');
   const [txt,setTxt]=React.useState('');
@@ -3214,47 +3221,69 @@ function NewsView({requests,onReload,isMobile}){
     catch(e){setErr(e.message||String(e));}
     finally{setBusy('');}};
   const doneN=pts.filter(x=>x.status==='בוצע').length;
+  const removePt=async r=>{
+    if(!window.confirm('להסיר את הנקודה מסיכום הפגישה?\n\n'+r.text+'\n\nהיא תישאר ב"פניות ושיפורים".'))return;
+    setBusy(r.id);setErr('');
+    try{await reqUnmeet(r.id);await onReload();}catch(e){setErr(e.message||String(e));}finally{setBusy('');}
+  };
+  const addPt=async m=>{
+    const t=addTxt.trim();if(!t||busy)return;
+    setBusy('add');setErr('');
+    try{await reqAddMeeting(m,[t]);await onReload();setAddTo(null);setAddTxt('');}catch(e){setErr('השמירה נכשלה: '+(e.message||e));}finally{setBusy('');}
+  };
   return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
     <PageHero isMobile={isMobile} flat title="מה חדש" subtitle="חידושים במערכת"
       actions={canEdit&&<button onClick={()=>{setDate(noteTodayStr());setErr('');setOpen(true);}}
         style={{background:GOLD_PALE,color:INK,border:`1px solid ${GOLD_PALE}`,borderRadius:10,padding:'8px 16px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',display:'flex',alignItems:'center',gap:6}}>
         <Icon name="plus" size={15}/>סיכום פגישה</button>}/>
     {err&&!open&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
-    {WHATS_NEW.map(g=><div key={g.date} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'18px 22px',marginBottom:14}}>
-      <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK,marginBottom:12,paddingBottom:10,borderBottom:`1px solid ${LINE2}`}}>עדכון {g.date}</div>
-      {g.items.map((it,i)=><div key={i} style={{padding:'9px 0',borderTop:i?`1px solid ${LINE2}`:'none'}}>
-        <div style={{fontSize:15,fontWeight:700,color:INK,marginBottom:3}}>{it.t}</div>
-        <div style={{fontSize:14,color:'#3a3228',lineHeight:1.6}}>{it.d}</div>
-        {it.steps&&<ol style={{margin:'6px 0 0',paddingInlineStart:22,fontSize:14,color:'#3a3228',lineHeight:1.7}}>{it.steps.map((x,j)=><li key={j}>{x}</li>)}</ol>}
-        {it.warn&&<div style={{background:'#fff7ed',border:'1px solid #f59e0b',borderRadius:9,padding:'7px 11px',fontSize:13.5,color:'#7c2d12',fontWeight:600,marginTop:8,lineHeight:1.5}}>{it.warn}</div>}
-      </div>)}
-    </div>)}
-    <div onClick={()=>setMeetOpen(o=>!o)} style={{display:'flex',alignItems:'center',gap:10,cursor:'pointer',userSelect:'none',fontSize:13.5,color:'#7a6a58',margin:'18px 0 12px'}}>
-      <span>{meetOpen?'▾':'◂'}</span><span style={{fontWeight:600}}>סיכומי פגישות שבועיות</span>
-      {requests&&pts.length>0&&<span style={{color:'#9a8e84'}}>{doneN} מתוך {pts.length} נקודות טופלו</span>}
+    <div style={{display:'grid',gridTemplateColumns:isMobile?'minmax(0,1fr)':'minmax(0,1.2fr) minmax(0,1fr)',gap:14,alignItems:'start'}}>
+      <div>
+        {WHATS_NEW.map((g,gi)=><div key={g.date} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:14}}>
+          <div style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK,marginBottom:6}}>חדש במערכת · {g.date}</div>
+          {g.items.map((it,i)=>{const k=gi+'|'+i,on=openIt===k;return <div key={i} style={{borderTop:`1px solid ${LINE2}`}}>
+            <button type="button" onClick={()=>setOpenIt(on?null:k)} aria-expanded={on} style={{display:'flex',alignItems:'center',gap:10,width:'100%',padding:'10px 0',background:'none',border:'none',cursor:'pointer',fontFamily:'inherit',textAlign:'right'}}>
+              <span style={{width:8,height:8,borderRadius:'50%',background:GOLD,flex:'none'}}/>
+              <span style={{flex:1,fontSize:14.5,fontWeight:600,color:INK}}>{it.t}</span>
+              <span style={{fontSize:12,color:'#9a8e84'}}>{on?'▾':'◂'}</span>
+            </button>
+            {on&&<div style={{padding:'0 18px 12px 0'}}>
+              <div style={{fontSize:14,color:'#3a3228',lineHeight:1.6}}>{it.d}</div>
+              {it.steps&&<ol style={{margin:'6px 0 0',paddingInlineStart:22,fontSize:14,color:'#3a3228',lineHeight:1.7}}>{it.steps.map((x,j)=><li key={j}>{x}</li>)}</ol>}
+              {it.warn&&<div style={{background:'#fff7ed',border:'1px solid #f59e0b',borderRadius:9,padding:'7px 11px',fontSize:13.5,color:'#7c2d12',fontWeight:600,marginTop:8,lineHeight:1.5}}>{it.warn}</div>}
+            </div>}
+          </div>;})}
+        </div>)}
+      </div>
+      <div>
+        {requests&&!pts.length&&<div style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:'22px 18px',textAlign:'center',color:'#8a7d70',fontSize:14}}>עדיין אין סיכומי פגישות</div>}
+        {meets.map(m=>{const list=pts.filter(x=>x.meet===m),dn=list.filter(x=>x.status==='בוצע').length;
+          return <div key={m} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'16px 20px',marginBottom:14}}>
+            <div style={{display:'flex',alignItems:'baseline',gap:10,flexWrap:'wrap',marginBottom:8,paddingBottom:8,borderBottom:`1px solid ${LINE2}`}}>
+              <span style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>פגישה שבועית · {m}</span>
+              <span style={{fontSize:12.5,color:'#8a7d70'}}>{dn} מתוך {list.length} טופלו</span>
+            </div>
+            {list.map(r=>{const c=REQ_ST[r.status];return <div key={r.id} style={{display:'flex',alignItems:'flex-start',gap:9,padding:'6px 0',opacity:busy===r.id?0.5:1}}>
+              <span title={NEWS_LBL[r.status]} style={{width:11,height:11,borderRadius:'50%',background:NEWS_DOT[r.status],flex:'none',marginTop:6}}/>
+              <div style={{flex:1,minWidth:0}}>
+                <div style={{fontSize:14,color:r.status==='בוצע'?'#7a6a58':INK,lineHeight:1.5,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>
+                {r.answer&&<div style={{fontSize:12.5,color:'#6b5e50',lineHeight:1.5,marginTop:2,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.answer}</div>}
+              </div>
+              {canEdit&&<select value={r.status} disabled={!!busy} aria-label="סטטוס הנקודה" onChange={e=>setStatus(r,e.target.value)} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'3px 8px',fontSize:11.5,fontWeight:600,fontFamily:'inherit',cursor:'pointer',flex:'none'}}>{Object.keys(REQ_ST).map(k=><option key={k} value={k}>{NEWS_LBL[k]}</option>)}</select>}
+              {canEdit&&<button type="button" disabled={!!busy} onClick={()=>removePt(r)} title="הסר מסיכום הפגישה" aria-label="הסר מסיכום הפגישה" style={{background:'none',border:'none',cursor:'pointer',color:'#c0392b',padding:'2px 2px',flex:'none',lineHeight:1}}><Icon name="trash" size={15}/></button>}
+            </div>;})}
+            {canEdit&&(addTo===m
+              ?<div style={{display:'flex',gap:7,marginTop:8}}>
+                  <input value={addTxt} autoFocus disabled={!!busy} onChange={e=>setAddTxt(e.target.value)} onKeyDown={e=>{if(e.key==='Enter')addPt(m);}} placeholder="נקודה חדשה" style={{flex:1,minWidth:0,padding:'7px 10px',borderRadius:9,border:'1px solid #ddd0bb',fontSize:14,fontFamily:'inherit',outline:'none'}}/>
+                  <button type="button" onClick={()=>addPt(m)} disabled={!addTxt.trim()||!!busy} style={{background:INK,color:GOLD_PALE,border:'none',borderRadius:9,padding:'7px 14px',cursor:'pointer',fontSize:13,fontWeight:600,fontFamily:'inherit',opacity:(!addTxt.trim()||busy)?0.5:1}}>הוסף</button>
+                  <button type="button" onClick={()=>{setAddTo(null);setAddTxt('');}} disabled={!!busy} style={{background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,borderRadius:9,padding:'7px 10px',cursor:'pointer',fontSize:13,fontFamily:'inherit'}}>ביטול</button>
+                </div>
+              :<button type="button" onClick={()=>{setAddTo(m);setAddTxt('');}} style={{marginTop:8,background:'transparent',color:'#6b5e50',border:`1px solid ${LINE}`,borderRadius:9,padding:'5px 12px',cursor:'pointer',fontSize:13,fontFamily:'inherit',display:'inline-flex',alignItems:'center',gap:5}}><Icon name="plus" size={13}/>נקודה</button>)}
+          </div>;})}
+        {pts.length>0&&<div style={{display:'flex',gap:14,flexWrap:'wrap',fontSize:12,color:'#7a6a58',padding:'0 4px'}}>{Object.keys(NEWS_DOT).map(k=>
+          <span key={k} style={{display:'inline-flex',alignItems:'center',gap:5}}><span style={{width:10,height:10,borderRadius:'50%',background:NEWS_DOT[k]}}/>{NEWS_LBL[k]}</span>)}</div>}
+      </div>
     </div>
-    {meetOpen&&<>
-    {pts.length>0&&<div style={{display:'flex',gap:16,flexWrap:'wrap',fontSize:12.5,color:'#7a6a58',marginBottom:14}}>{Object.keys(NEWS_DOT).map(k=>
-      <span key={k} style={{display:'inline-flex',alignItems:'center',gap:6}}><span style={{width:11,height:11,borderRadius:'50%',background:NEWS_DOT[k]}}/>{NEWS_LBL[k]}</span>)}</div>}
-    {requests&&!pts.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>עדיין אין סיכומי פגישות</div>}
-    {meets.map(m=>{const list=pts.filter(x=>x.meet===m),dn=list.filter(x=>x.status==='בוצע').length;
-      return <div key={m} style={{background:'#fff',border:`1px solid ${LINE}`,borderRadius:14,padding:isMobile?14:'18px 22px',marginBottom:14}}>
-        <div style={{display:'flex',alignItems:'baseline',gap:12,flexWrap:'wrap',marginBottom:12,paddingBottom:10,borderBottom:`1px solid ${LINE2}`}}>
-          <span style={{fontFamily:SERIF,fontSize:17,fontWeight:500,color:INK}}>פגישה שבועית · {m}</span>
-          <span style={{fontSize:12.5,color:'#8a7d70'}}>{dn} מתוך {list.length} טופלו</span>
-        </div>
-        {list.map(r=>{const c=REQ_ST[r.status];return <div key={r.id} style={{display:'flex',alignItems:'flex-start',gap:10,padding:'7px 0',opacity:busy===r.id?0.5:1}}>
-          <span style={{width:12,height:12,borderRadius:'50%',background:NEWS_DOT[r.status],flex:'none',marginTop:5}}/>
-          <div style={{flex:1,minWidth:0}}>
-            <div style={{fontSize:14.5,color:r.status==='בוצע'?'#7a6a58':INK,lineHeight:1.55,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.text}</div>
-            {r.answer&&<div style={{fontSize:13,color:'#6b5e50',lineHeight:1.5,marginTop:2,whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{r.answer}</div>}
-          </div>
-          {canEdit
-            ?<select value={r.status} disabled={!!busy} aria-label="סטטוס הנקודה" onChange={e=>setStatus(r,e.target.value)} style={{background:c.bg,color:c.fg,border:'none',borderRadius:20,padding:'4px 10px',fontSize:12,fontWeight:600,fontFamily:'inherit',cursor:'pointer',flex:'none'}}>{Object.keys(REQ_ST).map(k=><option key={k} value={k}>{NEWS_LBL[k]}</option>)}</select>
-            :<span style={{fontSize:12,color:c.fg,fontWeight:600,flex:'none',marginTop:2}}>{NEWS_LBL[r.status]}</span>}
-        </div>;})}
-      </div>;})}
-    </>}
     {open&&ReactDOM.createPortal(
       <div style={{position:'fixed',inset:0,zIndex:4000,background:'rgba(20,17,13,0.45)',display:'flex',alignItems:'center',justifyContent:'center',padding:16}}>
         <div role="dialog" aria-modal="true" style={{background:'#fff',borderRadius:14,padding:20,width:'100%',maxWidth:560,maxHeight:'90vh',overflowY:'auto',boxSizing:'border-box',direction:'rtl',boxShadow:'0 20px 50px rgba(0,0,0,0.3)',fontFamily:'Heebo,sans-serif'}}>
