@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v213'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v214'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -2337,7 +2337,7 @@ function TeamFeed({form,meta,currentUser,onAdd,onComplete,onEdit,onReplyComplete
   return(
     <div>
       <div ref={feedRef} style={{display:'flex',flexDirection:'column',gap:8,maxHeight:380,overflowY:'auto',marginBottom:12,paddingLeft:2}}>
-        {feed.length===0&&<div style={{fontSize:13,color:'#9a8e84',textAlign:'center',padding:'14px 0'}}>אין עדיין הודעות בתיק זה — כתוב הודעה ראשונה למטה</div>}
+        {feed.length===0&&<div style={{fontSize:13,color:'#9a8e84',textAlign:'center',padding:'14px 0'}}>אין עדיין הודעות — כתוב הודעה ראשונה למטה</div>}
         {feed.map((it,i)=>{
           const isMine=it.key===myKey;
           const editing=editKey===(it.key+'|'+i);
@@ -8206,6 +8206,53 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
     finally{setBusy(false);}
   };
   const complete=async(p,field,line)=>{try{await onCompleteTask(p._row,field,line);}catch(e){setErr(e.message||String(e));}};
+  // ── תיבת המשימות של חלון התיק (TeamFeed) בתוך הבדיקה המקדמית (v214): הוספה, תגובה, עריכה, מטפל אופציונלי ──
+  const FEED_META=[['יוסי','yossi','#607060'],['מיכאל','michael',GOLD],['פייגי','feigi','#8c6239']];
+  const feedSave=async(p,upd,after)=>{
+    setBusy(true);setErr('');
+    try{await save(p,upd);sendTaskEmails(p,upd,user?.email).catch(()=>{});if(after)after();}
+    catch(e){setErr('השמירה נכשלה: '+(e.message||e));}finally{setBusy(false);}
+  };
+  const feedAdd=(p,field,text)=>{
+    const ks=Array.isArray(field)?field:[field],txt=k=>String((typeof text==='function'?text(k):text)||'');
+    if(!ks.length||!ks.every(k=>txt(k).trim()))return;
+    const upd={...p};
+    ks.forEach(k=>{const st=stampTask(txt(k),_currentUserName);const ex=String(upd[k]||'').trim();upd[k]=ex?ex+'\n'+st:st;});
+    return feedSave(p,upd);
+  };
+  const feedReplyComplete=(p,field,text,cField,cLine)=>{
+    const ks=Array.isArray(field)?field:[field],txt=k=>String((typeof text==='function'?text(k):text)||'');
+    if(!ks.length||!ks.every(k=>txt(k).trim()))return;
+    const c=computeCompletionAll(p,cField,cLine,_currentUserName);
+    const upd={...p,...c.patch,taskHistory:appendHistory(p.taskHistory,c.historyEntry)};
+    ks.forEach(k=>{const st=stampTask(txt(k),_currentUserName);const ex=String(upd[k]||'').trim();upd[k]=ex?ex+'\n'+st:st;});
+    return feedSave(p,upd,()=>notifyOptDone(p,c.notify,_currentUserName));
+  };
+  const feedEdit=(p,field,oldLine,newLine)=>{
+    const lines=String(p[field]||'').split('\n'),idx=lines.findIndex(l=>l.trim()===String(oldLine).trim());
+    if(idx<0)return;
+    lines[idx]=newLine;
+    const upd={...p,[field]:lines.map(l=>l.trim()).filter(Boolean).join('\n')};
+    const sib=linkedTask(p,field,oldLine);
+    if(sib){
+      const mine=sib.siblingIsPrimary?OPT_TAG_O:OPT_TAG_P,theirs=(sib.line.match(sib.siblingIsPrimary?OPT_TAG_P:OPT_TAG_O)||[''])[0];
+      if(theirs&&mine.test(newLine)){
+        const sl=String(p[sib.field]||'').split('\n').map(l=>l.trim()).filter(Boolean),si=sl.indexOf(sib.line);
+        if(si>=0){sl[si]=String(newLine).trim().replace(mine,theirs);upd[sib.field]=sl.join('\n');}
+      }
+    }
+    setBusy(true);setErr('');
+    return save(p,upd).catch(e=>setErr('השמירה נכשלה: '+(e.message||e))).finally(()=>setBusy(false));   // עריכה אינה משימה חדשה — בלי מייל
+  };
+  const feedAddOptional=(p,field,line,optField)=>{
+    const L=String(line||'').trim();
+    if(!L||!optField||optField===field||OPT_TAG_P.test(L)||OPT_TAG_O.test(L))return;
+    const lines=String(p[field]||'').split('\n').map(l=>l.trim()).filter(Boolean),idx=lines.indexOf(L);
+    if(idx<0)return;
+    lines[idx]=insertOptTag(L,sharedTaskTag([field,optField],field));
+    const ex=String(p[optField]||'').trim(),copy=insertOptTag(L,sharedTaskTag([field,optField],optField));
+    return feedSave(p,{...p,[field]:lines.join('\n'),[optField]:ex?ex+'\n'+copy:copy});
+  };
   const histRestore=async(p,line)=>{
     const upd=historyRestore(p,line);
     if(!upd){setErr('לא ניתן לשחזר — לא זוהה משתמש');return;}
@@ -8310,21 +8357,7 @@ function PrelimView({prelims,cases,rowCount,user,isMobile,onReload,onAddTask,onC
           </div>}
           <div style={sec}>
             <SectionTitle icon="📋">משימות</SectionTitle>
-            {ts.length===0&&<div style={{fontSize:13,color:'#9a8e84',marginBottom:8}}>אין משימות פתוחות</div>}
-            {ts.map((t,i)=>(
-              <div key={i} style={{display:'flex',alignItems:'flex-start',gap:10,background:'#fbf8f2',border:'1px solid #ece4d6',borderRadius:9,padding:'7px 11px',marginBottom:6,fontSize:13}}>
-                <span style={{fontWeight:700,color:uColor[t.u],whiteSpace:'nowrap'}}>{t.u}</span>
-                <span style={{flex:1,minWidth:0,color:'#1a1510',whiteSpace:'pre-wrap',wordBreak:'break-word'}}>{renderBold(t.text)}<span style={{color:'#9a8e84',fontSize:11.5}}>{t.user?'  · '+t.user:''}{t.stamp?' · '+t.stamp:''}</span>{t.due&&<span style={{color:'#b45309',fontWeight:600,fontSize:11.5}}>{'  🎯 '+t.due}</span>}</span>
-                <button onClick={()=>complete(p,t.field,t.line)} title="סמן כבוצע" style={{background:'#fff',border:'2px solid #bdb3a5',borderRadius:6,width:24,height:24,cursor:'pointer',fontSize:13,color:'#16a34a',fontWeight:700,lineHeight:1,flexShrink:0}}>✓</button>
-              </div>))}
-            {taskRow===p._row?<div style={{border:'1px solid #ddd0bb',borderRadius:9,padding:'9px 11px',marginTop:8}}>
-              <div style={{display:'flex',gap:7,alignItems:'center',flexWrap:'wrap',marginBottom:7,fontSize:12,color:'#7a6a58'}}><span>מיועד ל:</span>{pills(taskWho,setTaskWho)}</div>
-              <div style={{display:'flex',gap:8,flexWrap:isMobile?'wrap':'nowrap'}}>
-                <input value={taskText} onChange={e=>setTaskText(e.target.value)} style={{...iS,fontSize:13}} placeholder="מה צריך לעשות..." autoFocus/>
-                <input type="date" title="תאריך יעד (לא חובה)" value={(m=>m?`${m[3]}-${m[2]}-${m[1]}`:'')((taskDue||'').match(/^(\d{2})\/(\d{2})\/(\d{4})$/))} onChange={e=>{const m=e.target.value.match(/^(\d{4})-(\d{2})-(\d{2})$/);setTaskDue(m?`${m[3]}/${m[2]}/${m[1]}`:'');}} style={{...iS,fontSize:13,width:150,flexShrink:0,cursor:'pointer'}}/>
-                <button onClick={()=>addTask(p)} disabled={busy} style={bt(true)}>הוסף</button>
-              </div>
-            </div>:<button onClick={()=>{closeAll();setTaskRow(p._row);}} style={{...bt(false),marginTop:4}}><Icon name="plus" size={14}/>משימה</button>}
+            <TeamFeed form={p} meta={FEED_META} currentUser={_currentUserName} onAdd={(f,t)=>feedAdd(p,f,t)} onComplete={(f,l)=>complete(p,f,l)} onEdit={(f,o,n)=>feedEdit(p,f,o,n)} onReplyComplete={(f,t,cf,cl)=>feedReplyComplete(p,f,t,cf,cl)} onAddOptional={(f,l,o)=>feedAddOptional(p,f,l,o)} style={iS}/>
           </div>
           <TaskHistoryBox key={'h'+p._row} history={p.taskHistory} busy={busy} onRestore={l=>histRestore(p,l)} onDelete={l=>histDelete(p,l)} style={sec}/>
           <div style={sec}>
