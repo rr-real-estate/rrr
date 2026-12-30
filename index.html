@@ -81,7 +81,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v220'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v221'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3129,9 +3129,8 @@ function RequestsView({requests,onReload,isMobile}){
       if(up.ok.length)await reqUpdate(r.id,c=>({files:[c.files,...up.ok.map(reqFileLine)].filter(Boolean).join('\n')}));
       if(up.bad.length){if(up.ok.length)await onReload();throw new Error('לא עלו: '+up.bad.join(' · '));}});};
   const list=[...(requests||[])].reverse(),openN=list.filter(x=>x.status!=='בוצע').length;
-  // v210 — נקודות מסיכומי פגישות בסינון נפרד, כדי שלא יציפו את הפניות הרגילות
-  const MEET_F='סיכומי פגישות';
-  const show=list.filter(x=>flt==='הכול'||(flt==='בוצעו'?x.status==='בוצע':x.status!=='בוצע'&&(flt===MEET_F?!!x.meet:!x.meet)));
+  // v221 — נקודות מסיכומי פגישות מופיעות ב"פתוחות" יחד עם הפניות הרגילות (בכותרת: "סיכום פגישה <תאריך>")
+  const show=list.filter(x=>flt==='הכול'||(flt==='בוצעו'?x.status==='בוצע':x.status!=='בוצע'));
   const setStatus=(r,v)=>run(r.id,async()=>{await reqUpdate(r.id,()=>({status:v}));
     if(v==='בוצע'&&r.status!=='בוצע'&&!r.meet)reqMail(r.by,'הפנייה שלך בוצעה: '+reqShort(r.text),_currentUserName+' סימן/ה את הפנייה שלך כבוצעה:',r.text,r.answer);});
   const saveAnswer=async r=>{const v=ans[r.id].trim();
@@ -3141,7 +3140,7 @@ function RequestsView({requests,onReload,isMobile}){
   const endEdit=id=>setAns(a=>{const n={...a};delete n[id];return n;});
   return <div className="page" style={{padding:PAGE_PAD(isMobile)}}>
     <PageHero isMobile={isMobile} flat title="פניות ושיפורים" subtitle={requests?(openN?(openN===1?'פנייה פתוחה אחת':openN+' פניות פתוחות'):'אין פניות פתוחות'):'טוען…'} req="פנייה חדשה"/>
-    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{['פתוחות',MEET_F,'בוצעו','הכול'].map(k=>
+    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}}>{['פתוחות','בוצעו','הכול'].map(k=>
       <button key={k} onClick={()=>setFlt(k)} style={{...small,background:flt===k?INK:'#fff',color:flt===k?GOLD_PALE:'#5a4e44'}}>{k}</button>)}</div>
     {err&&<div style={{background:'#fee2e2',color:'#991b1b',borderRadius:10,padding:'10px 14px',fontSize:13,marginBottom:12}}>{err}</div>}
     {requests&&!show.length&&<div style={{padding:'36px 0',textAlign:'center',color:'#8a7d70',fontSize:14}}>אין כאן פניות</div>}
