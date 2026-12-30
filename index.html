@@ -30,6 +30,7 @@ body{font-family:'Heebo',sans-serif;background:#f6f2ea;direction:rtl;color:#1a15
 @keyframes fadeIn{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
 /* מעבר בין מסכים: הרצועה השחורה נשארת יציבה, רק הכותרת והתוכן מתחלפים בעמעום רך (בלי קפיצה) */
 @keyframes pageIn{from{opacity:0}to{opacity:1}}
+@keyframes newsBlink{0%,100%{opacity:1}50%{opacity:0.15}}
 .page>*:not(.page-hero){animation:pageIn .26s ease-out both}
 .page-hero .hero-text{animation:pageIn .26s ease-out both}
 @media (prefers-reduced-motion:reduce){.page>*,.page-hero .hero-text{animation:none!important}}
@@ -80,7 +81,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v216'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v217'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -3170,7 +3171,7 @@ const WHATS_NEW=[
     {t:'מטפל אופציונלי במשימה',d:'במקום "משימה משותפת". בוחרים מטפל אחד, ואפשר להוסיף מטפל אופציונלי. המשימה מופיעה אצל שניהם, ומי שמסמן "בוצע" סוגר אותה לשניהם. אם האופציונלי סגר, המטפל מקבל מייל. אפשר להוסיף מטפל אופציונלי גם למשימה קיימת, בכפתור "＋ מטפל אופציונלי".'},
     {t:'בדיקות מקדמיות: משימות כמו בתיק רגיל',d:'בחלון הבדיקה יש עכשיו אותה תיבת משימות של תיק: "הגב", "בוצע", "הגב וסמן בוצע" ועריכה בלחיצה. משימה שסומנה "בוצע" עוברת ל"היסטוריית משימות" באותו חלון, ואפשר להחזיר אותה משם בחץ ↩.'},
     {t:'בדיקות מקדמיות: מיילים ותזכורת',d:'בוטל המייל לכולם. עשרה ימים אחרי סיום בדיקה נשלחת תזכורת חד-פעמית למשרד וליוסי: לבדוק מול היועץ או הלקוח.'},
-    {t:'ביקור בנכס: גוש סמוך',d:'כשהחלקה נמצאת בקצה גוש, טופס הביקור שואל את השמאי אם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה. התשובה מוצגת בחלון התיק, ליד ההתראה הכתומה על קצה הגוש.'},
+    {t:'ביקור בנכס: גוש סמוך',d:'כשהחלקה נמצאת בקצה גוש, טופס הביקור (גם של שמאי חיצוני) שואל את השמאי אם הבנייה בגוש הסמוך דומה לנכס ושייכת לאותה סביבה. התשובה מוצגת בחלון התיק, ליד ההתראה הכתומה על קצה הגוש.'},
     {t:'ביקור של שמאי חיצוני',d:'כשהשמאי החיצוני שולח את דוח הביקור, התיק עובר לבד ל"בבדיקה לאחר ביקור". פייגי נשאלת אם לשלוח ללקוח מייל "בוצע ביקור".'},
     {t:'יומן המשרד בדף הבית',d:'אירועים מהיומן הכללי של המשרד מוצגים בלוח שבדף הבית, לצד יומני הביקורים. ביקורים שהופיעו פעמיים ביומן נוקו.'},
     {t:'פניות ושיפורים: מיילים',d:'פנייה חדשה נשלחת במייל למיכאל. תשובה או "בוצע" נשלחים במייל למי שפתח את הפנייה. אפשר לפתוח פנייה בשם מישהו אחר.'},
@@ -3178,6 +3179,14 @@ const WHATS_NEW=[
     {t:'הוסרו',d:'הכפתור הצף "משימה חדשה", "משימה כללית" בלשונית המשימות, והשורה האדומה בהערות.'},
   ]},
 ];
+// נקודה ליד "מה חדש" בתפריט: מופיעה כשיש עדכון שלא נראה במכשיר הזה, מהבהבת שלוש פעמים ונשארת; נעלמת בכניסה למסך
+const WHATS_NEW_ID=WHATS_NEW[0].date+'#'+WHATS_NEW[0].items.length;
+function NewsDot({view}){
+  const [seen,setSeen]=React.useState(()=>{try{return localStorage.getItem('rrNewsSeen')===WHATS_NEW_ID;}catch(_){return true;}});
+  React.useEffect(()=>{if(view==='news'&&!seen){try{localStorage.setItem('rrNewsSeen',WHATS_NEW_ID);}catch(_){}setSeen(true);}},[view]);
+  if(seen||view==='news')return null;
+  return <span title="יש חידושים" style={{width:9,height:9,borderRadius:'50%',background:GOLD,flex:'none',animation:'newsBlink 0.9s ease 3'}}/>;
+}
 function NewsView({requests,onReload,isMobile}){
   const canEdit=_currentUserName==='מיכאל';
   const [meetOpen,setMeetOpen]=React.useState(false);   // סיכומי הפגישות — חלק פנימי, סגור כברירת מחדל
@@ -6675,6 +6684,7 @@ function Sidebar({view,setView,user,onLogout,loading,counts,isMobile,drawerOpen,
         <button onClick={()=>handleNav('news')} style={{display:'flex',alignItems:'center',gap:11,width:'100%',padding:'9px 14px',border:'none',borderRadius:8,background:view==='news'?'#f1e7cf':'transparent',cursor:'pointer',fontSize:13.5,fontWeight:view==='news'?600:400,color:view==='news'?INK:'#5a4e44',fontFamily:'inherit',textAlign:'right'}}>
           <Icon name="list" size={18} stroke={1.6} color={view==='news'?GOLD2:'#a3957f'}/>
           <span style={{flex:1}}>מה חדש</span>
+          <NewsDot view={view}/>
         </button>
       </div>
       {/* קיצורים — פותחים תיקייה במחשב, לא לשונית באתר (לכן מופרדים מהניווט) */}
