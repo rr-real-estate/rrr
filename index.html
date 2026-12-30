@@ -80,7 +80,7 @@ const CONFIG = {
   SHEET_URL:      'https://docs.google.com/spreadsheets/d/1uRViB_6k54vUZDbXaUXPRnJEyGgK4s_vdAKnMGQZFDI/edit',
 };
 const MAAGAR_ID='1dPh1MWKK2v29_olGMBRNaqotciPBqOfUacgMoQYxAoM'; // קובץ מאגר — גיליון "ביקורים"
-const APP_VERSION='v214'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
+const APP_VERSION='v215'; // ← לעדכן בכל פריסה יחד עם גרסת ה-cache ב-sw.js
 function getDeviceId(){try{let id=localStorage.getItem('rrDeviceId');if(!id){id=Date.now().toString(36)+Math.random().toString(36).slice(2,8);localStorage.setItem('rrDeviceId',id);}return id;}catch(_){return 'dev-'+Math.random().toString(36).slice(2,8);}}
 // ── מותג המשתמש (רובינשטיין רוזנטל): שחור + זהב. זהו המותג של התוכן/המשרד ──
 const GOLD='#d9af34', GOLD2='#c49a28', GOLD3='#4b3400', BLACK='#0d0d0d', BLACK2='#1c1c1c';
@@ -145,7 +145,11 @@ function useIsMobile(){
 }
 
 // ═══════════════ STATUS — colors matching Google Sheets ══════════
-const CLIENT_STATUSES=['ממתין לקבלת מסמכים','נבדק - ממתין להשלמה','נשלח','בהמתנה'];
+// "הסתיים ממתין לתשלום" (v215): סטטוס טיפול. תיק שהסטטוס השחור שלו "הסתיים" והוא בסטטוס הזה —
+// התיקייה כבר ב"פרויקטים שהושלמו" ונרשם תאריך סגירה, אבל המשימות נשארות פתוחות והתיק נשאר בלוח (תחת "ממתין ללקוח")
+// עד לחיצה על "התקבל תשלום – סגור תיק".
+const ST_WAITPAY='הסתיים ממתין לתשלום';
+const CLIENT_STATUSES=['ממתין לקבלת מסמכים','נבדק - ממתין להשלמה','נשלח',ST_WAITPAY,'בהמתנה'];
 const STATUS_META={
   'בבדיקה':                           {bg:'#fef9e8',fg:'#4b3400',dot:'#d9af34',order:1},
   'בכתיבה':                           {bg:'#f5e8d5',fg:'#3a2000',dot:'#8c6239',order:2},
@@ -156,6 +160,7 @@ const STATUS_META={
   'נבדק - בטיפול משרד':               {bg:'#e8d5a8',fg:'#1a0e00',dot:'#4b3400',order:7},
   'נבדק - ממתין להשלמה':              {bg:'#e0e0e0',fg:'#404040',dot:'#808080',order:7.5},
   'נשלח':                  {bg:'#fef9e8',fg:'#4b3400',dot:'#d9af34',order:8},
+  [ST_WAITPAY]:            {bg:'#e7efe7',fg:'#2f6b43',dot:'#4a8c5e',order:8.5},
   'בהמתנה':                            {bg:'#1c1c1c',fg:'#d9af34',dot:'#d9af34',order:9},
 };
 const STATUS_ORDER=Object.entries(STATUS_META).sort((a,b)=>a[1].order-b[1].order).map(e=>e[0]);
@@ -1497,10 +1502,12 @@ function parseManagedCase(row,ri){
 function buildCasesFromManaged(rows){
   const all=rows||[];
   const managed=all.map((r,i)=>parseManagedCase(r,i)).filter(c=>c.caseNum||c.client);
-  const projects=all.map((r,i)=>[r,i]).filter(([r])=>!['הסתיים','בוטל'].includes(g(r,M.status))&&!isPrelimStatus(g(r,M.status)))
+  // תיק "הסתיים" שסטטוס הטיפול שלו "הסתיים ממתין לתשלום" נשאר בלוח
+  const waitPay=(r,i)=>g(r,M.status)==='הסתיים'&&parseProject(r,i).status===ST_WAITPAY;
+  const projects=all.map((r,i)=>[r,i]).filter(([r,i])=>(!['הסתיים','בוטל'].includes(g(r,M.status))||waitPay(r,i))&&!isPrelimStatus(g(r,M.status)))
     .map(([r,i])=>parseProject(r,i)).filter(p=>p.name||p._caseNum);   // תיק עם שם ריק עדיין מוצג (מזוהה לפי מספר התיק, עמודה D)
   // תיקים שהסתיימו/בוטלו ועדיין יש בהם משימה פתוחה — מוצגים רק במסכי המשימות (לא חוזרים לרשימת הפעילים)
-  const closedTasks=all.map((r,i)=>[r,i]).filter(([r])=>['הסתיים','בוטל'].includes(g(r,M.status)))
+  const closedTasks=all.map((r,i)=>[r,i]).filter(([r,i])=>['הסתיים','בוטל'].includes(g(r,M.status))&&!waitPay(r,i))
     .map(([r,i])=>({...parseProject(r,i),_closed:g(r,M.status)})).filter(p=>(p.name||p._caseNum)&&projHasTask(p));
   // בדיקות מקדמיות — לא ברשימת הפרויקטים ולא ב"כלל התיקים"; נשארות ב-managed כדי שמספר השורה הבאה יישאר נכון
   const prelims=all.map((r,i)=>[r,i]).filter(([r])=>isPrelimStatus(g(r,M.status)))
@@ -1777,7 +1784,7 @@ function AutocompleteInput({value,onChange,options=[],style={},placeholder=''}){
 
 // ═══════════════ CALC EXPECTED ══════════════════════════════════
 // מחשב "צפי לסיום" — אותה לוגיקה כמו updateExpectedDates_ בסקריפט
-const SKIP_EXPECTED_STATUSES=['בהמתנה','נבדק - ממתין להשלמה','נשלח'];
+const SKIP_EXPECTED_STATUSES=['בהמתנה','נבדק - ממתין להשלמה','נשלח',ST_WAITPAY];
 function calcExpected(form){
   const {visitDate,postVisitDocs,postVisitComplete,status}=form;
   if(!visitDate||SKIP_EXPECTED_STATUSES.includes(status))return'';
@@ -4709,11 +4716,11 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
       </select>
     </div>
   );
-  const applyWorkStatusChange=async(newStatus)=>{
+  const applyWorkStatusChange=async(newStatus,opt={})=>{
     try{
       setClosingWork(true);
       if(dirtyRef.current)await autoSave();
-      if(matchedCase){
+      if(matchedCase&&!opt.force){
         const writes=[api.put(`'ניהול תיקים'!E${matchedCase._row}`,[[newStatus]])];
         if(newStatus==='הסתיים'){
           const d=new Date();
@@ -4726,6 +4733,7 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
         await Promise.all(writes);
         if(onUpdateCase)onUpdateCase(matchedCase._row,{status:newStatus,...(reopened?{closeDate:''}:{})});
       }
+      if(newStatus==='הסתיים'&&!opt.force&&(formRef.current||project).status===ST_WAITPAY)return;   // ממתין לתשלום: המשימות נשארות והתיק נשאר בלוח
       if(newStatus==='הסתיים'||newStatus==='בוטל'){
         // ניקוי לשונית "ראשי" בסגירה/ביטול: משימות פתוחות → "בוצע" (עוברות להיסטוריה),
         // איפוס סטטוס הטיפול (Z) ותאריך לביצוע — כדי שלא יישארו משימות רפאים על תיק שכבר לא נראה.
@@ -5089,6 +5097,8 @@ function ProjectDetailPanel({project,onClose,onSave,managed,onUpdateCase,onDelet
                   <option value="הסתיים">הסתיים</option>
                   <option value="בוטל">בוטל</option>
                 </select>}
+                {matchedCase&&workStatus==='הסתיים'&&form.status===ST_WAITPAY&&<button disabled={closingWork} onClick={()=>applyWorkStatusChange('הסתיים',{force:true})}
+                  style={{padding:'5px 12px',borderRadius:8,border:'none',background:'#4a8c5e',color:'#fff',fontSize:12,fontWeight:600,cursor:closingWork?'wait':'pointer',fontFamily:'inherit',whiteSpace:'nowrap'}}>התקבל תשלום – סגור תיק</button>}
                 {_fp&&!isMobile&&<button onClick={()=>openFolder(_fp)} title={_fp}
                   style={{background:'rgba(255,255,255,0.1)',border:'1px solid rgba(255,255,255,0.2)',borderRadius:8,padding:'4px 10px',color:'rgba(255,255,255,0.8)',cursor:'pointer',fontSize:13,display:'flex',alignItems:'center',gap:6,fontFamily:'inherit'}}>
                   <WinFolderIcon size={15}/><span style={{fontSize:11}}>פתח תיקייה</span>
@@ -7153,7 +7163,7 @@ function DashboardView({projects,closedTasks,managed,user,settings,onSetView,onO
 // ═══════════════ מסלול התיקים (לשונית בדוחות) ═══════════════════
 // כל תיק פתוח = שורה על מסלול של 6 שלבים לפי "סטטוס טיפול"; לחיצה על שורה פותחת כרטיס תיק לקריאה בלבד.
 const TRK_STAGES=['מסמכים','ביקור','לאחר ביקור','כתיבה','בדיקה','נשלח'];
-const TRK_ST={'ממתין לקבלת מסמכים':0,'נבדק - ממתין להשלמה':0,'נבדק - בטיפול משרד':0,'בשלבי תיאום ביקור':1,'תואם ביקור':1,'בבדיקה לאחר ביקור':2,'בכתיבה':3,'בבדיקה':4,'נשלח':5};
+const TRK_ST={'ממתין לקבלת מסמכים':0,'נבדק - ממתין להשלמה':0,'נבדק - בטיפול משרד':0,'בשלבי תיאום ביקור':1,'תואם ביקור':1,'בבדיקה לאחר ביקור':2,'בכתיבה':3,'בבדיקה':4,'נשלח':5,[ST_WAITPAY]:5};
 const TRK_SUB={'ממתין לקבלת מסמכים':'ממתין ללקוח','נבדק - ממתין להשלמה':'ממתין להשלמה','נבדק - בטיפול משרד':'בטיפול משרד','בשלבי תיאום ביקור':'בתיאום','תואם ביקור':'תואם'};
 const TRK_CSS=`
 .trk{--ink:#14110d;--ivory:#fbf8f2;--line:#e9e0cd;--line2:#f1eadb;--gold:#d9af34;--gold2:#c49a28;--gold3:#4b3400;--pale:#f3e6c4;--mut:#9a8e84;--mut2:#6b5e50;--red:#b3401f}
